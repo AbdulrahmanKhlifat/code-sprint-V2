@@ -1,0 +1,14 @@
+# Env files
+.env
+.env.local
+.env.*.local
+
+# .NET
+bin/
+obj/
+*.user
+.vs/
+
+# Frontend / Node
+node_modules/
+dist/
