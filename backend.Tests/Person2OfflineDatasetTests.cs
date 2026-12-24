@@ -245,4 +245,23 @@ public class Person2OfflineDatasetTests
             "https://husystems14.hu.edu.jo/reports/rwservlet?stdkey&report=srs_pln_grd_10g_r_01_small_1.rdf&num=2362730401&envid=en",
             url);
     }
+
+    [Theory]
+    [InlineData("s1001-plan.png")]
+    [InlineData("s1003-plan.png")]
+    public void PlanParser_ImageHeaderPiiCrop_RemovesTop16PercentBeforeVisionOcr(string fileName)
+    {
+        var imgBytes = File.ReadAllBytes(Path.Combine(_repoRoot, "data", "plans", fileName));
+        var parser = new PlanParserService(new PiiRedactorService());
+
+        using var orig = SixLabors.ImageSharp.Image.Load(imgBytes);
+        var croppedBytes = parser.CropImageHeaderPii(imgBytes, 0.16);
+        using var cropped = SixLabors.ImageSharp.Image.Load(croppedBytes);
+
+        Assert.Equal(orig.Width, cropped.Width);
+        Assert.True(cropped.Height < orig.Height);
+        Assert.InRange(cropped.Height, (int)(orig.Height * 0.82), (int)(orig.Height * 0.85));
+
+        _out.WriteLine($"{fileName}: {orig.Width}x{orig.Height} -> cropped {cropped.Width}x{cropped.Height} (top 16% PII header removed)");
+    }
 }
