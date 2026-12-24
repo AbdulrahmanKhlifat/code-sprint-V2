@@ -9,6 +9,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 
 DotNetEnv.Env.Load();
+if (File.Exists("backend.env"))
+    DotNetEnv.Env.Load("backend.env");
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -78,7 +80,7 @@ builder.Services.AddCors(options =>
     {
         policy.WithOrigins(allowedOrigins)
             .WithMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
-            .WithHeaders("Authorization", "Content-Type", "Accept", "Accept-Language");
+            .WithHeaders("Authorization", "Content-Type", "Accept", "Accept-Language", "X-Hu-Session");
     });
 });
 
@@ -143,6 +145,7 @@ builder.Services.AddRateLimiter(options =>
     });
 });
 
+builder.Services.AddPerson2Services();
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
