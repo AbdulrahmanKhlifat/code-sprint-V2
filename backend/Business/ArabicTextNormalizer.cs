@@ -6,9 +6,9 @@ namespace backend.Business;
 /// <summary>
 /// S6 Bilingual Arabic/English normalization utilities:
 /// - Arabic letter normalization (أ/إ/آ -> ا, ة -> ه, ى -> ي, diacritics & tatweel removed)
-/// - Arabic-Indic digits (٠-٩, ۰-۹) -> ASCII 0-9
+/// - Arabic-Indic digits (٠-٩, ۰-۹) -> ASCII 0-9, Arabic decimal separator (٫) -> '.'
 /// - Course code normalization & O/0 fuzzy matching
-/// - Arabic & English grade normalization
+/// - Arabic & English grade normalization using Article 15's exact GPA scale
 /// </summary>
 public static partial class ArabicTextNormalizer
 {
@@ -23,6 +23,8 @@ public static partial class ArabicTextNormalizer
                 sb.Append((char)('0' + (ch - '\u0660')));
             else if (ch is >= '\u06F0' and <= '\u06F9')
                 sb.Append((char)('0' + (ch - '\u06F0')));
+            else if (ch == '\u066B') // Arabic decimal separator ٫
+                sb.Append('.');
             else
                 sb.Append(ch);
         }
@@ -63,14 +65,12 @@ public static partial class ArabicTextNormalizer
 
     /// <summary>
     /// Replaces letter 'O' with digit '0' in the numeric suffix of a course code (e.g., CS1O1 -> CS101).
-    /// Returns whether a substitution occurred.
     /// </summary>
     public static (string Normalized, bool HadOZeroSubstitution) TryFixOZeroAmbiguity(string rawCode)
     {
         var clean = NormalizeCourseCode(rawCode);
         if (string.IsNullOrEmpty(clean)) return (clean, false);
 
-        // Match prefix letters followed by digits/O mix (e.g. CS1O1, MATH2O2, 11O1O8101)
         var match = CodePrefixNumberRegex().Match(clean);
         if (match.Success)
         {
@@ -86,7 +86,7 @@ public static partial class ArabicTextNormalizer
     }
 
     /// <summary>
-    /// Maps English or Arabic grade tokens into canonical grade & status.
+    /// Maps English (including RTL-reversed like -A, +B) or Arabic grade tokens into canonical grade & status.
     /// </summary>
     public static (string? CanonicalGrade, string Status) ParseGradeAndStatus(string rawToken)
     {
@@ -96,12 +96,20 @@ public static partial class ArabicTextNormalizer
         var trimmed = NormalizeDigits(rawToken).Trim();
         var arNorm = NormalizeArabic(trimmed);
 
-        // In-progress ("تدرس")
+        // In-progress ("تدرس", including "تدرس/هـ")
         if (arNorm.Contains("تدرس") || arNorm.Equals("مسجل", StringComparison.Ordinal) ||
             trimmed.Equals("IP", StringComparison.OrdinalIgnoreCase) ||
             trimmed.Equals("IN_PROGRESS", StringComparison.OrdinalIgnoreCase))
         {
             return ("تدرس", "in_progress");
+        }
+
+        // Exempt / Pass (e.g. "معفى***", "/معفى", "هـ/معفى", "ناجح", "P")
+        if (arNorm.Contains("معفي") || arNorm.Contains("ناجح") ||
+            trimmed.Equals("P", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("PASS", StringComparison.OrdinalIgnoreCase))
+        {
+            return ("P", "passed");
         }
 
         // Withdrawn
@@ -119,19 +127,16 @@ public static partial class ArabicTextNormalizer
             return ("I", "incomplete");
         }
 
-        // Pass / Exempt (no GPA impact)
-        if (arNorm.Contains("ناجح") || arNorm.Contains("معفي") ||
-            trimmed.Equals("P", StringComparison.OrdinalIgnoreCase) ||
-            trimmed.Equals("PASS", StringComparison.OrdinalIgnoreCase))
+        // English letter grades (also handle RTL PDF sign reversal: -A -> A-, +B -> B+, etc.)
+        var upper = trimmed.ToUpperInvariant().Replace(" ", "");
+        if (upper.Length == 2 && (upper[0] == '+' || upper[0] == '-') && char.IsLetter(upper[1]))
         {
-            return ("P", "passed");
+            upper = $"{upper[1]}{upper[0]}";
         }
 
-        // English letter grades
-        var upper = trimmed.ToUpperInvariant().Replace(" ", "");
         if (EnglishGradePoints.ContainsKey(upper))
         {
-            var status = upper == "F" || upper == "E" ? "failed" : "passed";
+            var status = upper is "F" or "E" ? "failed" : "passed";
             return (upper == "E" ? "F" : upper, status);
         }
 
@@ -153,24 +158,26 @@ public static partial class ArabicTextNormalizer
     }
 
     /// <summary>
-    /// Standard 4.0 university scale used in HU & Jordan study plans.
+    /// Exact Article 15 GPA scale from registration-guide.md:
+    /// A = 4.0, A- = 3.7, B+ = 3.3, B = 3.0, B- = 2.7, C+ = 2.3, C = 2.0, C- = 1.7, D+ = 1.3, D = 1.0, F = 0.
+    /// (A+ maps to 4.0 for report-sample Arabic أ+ grades.)
     /// </summary>
     private static readonly Dictionary<string, decimal> EnglishGradePoints = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["A+"] = 4.00m,
-        ["A"]  = 3.75m,
-        ["A-"] = 3.50m,
-        ["B+"] = 3.25m,
-        ["B"]  = 3.00m,
-        ["B-"] = 2.75m,
-        ["C+"] = 2.50m,
-        ["C"]  = 2.25m,
-        ["C-"] = 2.00m,
-        ["D+"] = 1.75m,
-        ["D"]  = 1.50m,
-        ["D-"] = 1.25m,
-        ["F"]  = 0.00m,
-        ["E"]  = 0.00m
+        ["A+"] = 4.0m,
+        ["A"]  = 4.0m,
+        ["A-"] = 3.7m,
+        ["B+"] = 3.3m,
+        ["B"]  = 3.0m,
+        ["B-"] = 2.7m,
+        ["C+"] = 2.3m,
+        ["C"]  = 2.0m,
+        ["C-"] = 1.7m,
+        ["D+"] = 1.3m,
+        ["D"]  = 1.0m,
+        ["D-"] = 0.7m,
+        ["F"]  = 0.0m,
+        ["E"]  = 0.0m
     };
 
     private static readonly Dictionary<string, string> ArabicToEnglishGrade = new(StringComparer.Ordinal)
