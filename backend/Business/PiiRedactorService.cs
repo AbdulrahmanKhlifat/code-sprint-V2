@@ -29,6 +29,7 @@ public interface IPiiRedactorService
 /// <summary>
 /// S4 Mandatory Gatekeeper: strips student names, university numbers, phone numbers,
 /// emails, and HU report URLs containing student numbers BEFORE any AI/OCR call or audit log.
+/// Preserves 9-to-10-digit course codes (e.g. 1910011100, ٧٧٠١٠١١١٠١).
 /// </summary>
 public partial class PiiRedactorService : IPiiRedactorService
 {
@@ -70,7 +71,6 @@ public partial class PiiRedactorService : IPiiRedactorService
 
             if (!string.IsNullOrWhiteSpace(context.StudentName))
             {
-                // Replace full name first, then individual name parts (>= 3 chars)
                 (sanitized, var cFull) = ReplaceLiteral(sanitized, context.StudentName.Trim(), "[STUDENT_NAME_REDACTED]");
                 stripped += cFull;
 
@@ -86,16 +86,21 @@ public partial class PiiRedactorService : IPiiRedactorService
         // 2. Redact HU report URLs containing student/report numbers
         sanitized = ReplacePattern(sanitized, HuReportUrlRegex(), "[REPORT_URL_REDACTED]", ref stripped);
 
-        // 3. Redact labeled identity header lines in PDFs (Arabic & English)
-        sanitized = ReplacePattern(sanitized, LabeledStudentNameRegex(), "$1 [STUDENT_NAME_REDACTED]", ref stripped);
-        sanitized = ReplacePattern(sanitized, LabeledStudentIdRegex(), "$1 [STUDENT_ID_REDACTED]", ref stripped);
+        // 3. Redact report-sample header line: "رقم الطالب : ٨٨٠٠٢١٥ ريم خالد المثال التخصص :" (and standalone "٨٨٠٠٢١٥ ريم خالد المثال")
+        sanitized = ReplacePattern(sanitized, ReportSampleStudentLineRegex(), "[STUDENT_ID_REDACTED] [STUDENT_NAME_REDACTED]", ref stripped);
+        sanitized = ReplacePattern(sanitized, StandaloneSevenDigitStudentLineRegex(), "[STUDENT_ID_REDACTED] [STUDENT_NAME_REDACTED]", ref stripped);
 
-        // 4. Redact emails and Jordanian/international phone numbers
+        // 4. Redact labeled identity header fields in PDFs (Arabic, RTL-reversed Arabic, & English)
+        sanitized = ReplacePattern(sanitized, LabeledStudentIdRegex(), "$1 [STUDENT_ID_REDACTED]", ref stripped);
+        sanitized = ReplacePattern(sanitized, LabeledStudentNameRegex(), "$1 [STUDENT_NAME_REDACTED]", ref stripped);
+
+        // 5. Redact hyphenated university numbers like 2024-0457, 2023-0311 (even if glued to Arabic text)
+        sanitized = ReplacePattern(sanitized, HyphenatedStudentIdRegex(), "[STUDENT_ID_REDACTED]", ref stripped);
+        sanitized = ReplacePattern(sanitized, ReversedArabicStudentNameRegex(), "[STUDENT_NAME_REDACTED] $1", ref stripped);
+
+        // 6. Redact emails and Jordanian/international phone numbers
         sanitized = ReplacePattern(sanitized, EmailRegex(), "[EMAIL_REDACTED]", ref stripped);
         sanitized = ReplacePattern(sanitized, PhoneRegex(), "[PHONE_REDACTED]", ref stripped);
-
-        // 5. Redact standalone 7-to-10-digit student/national IDs (avoiding 4-digit course numbers or years)
-        sanitized = ReplacePattern(sanitized, StudentIdTokenRegex(), "[STUDENT_ID_REDACTED]", ref stripped);
 
         if (recordAudit)
         {
@@ -150,18 +155,27 @@ public partial class PiiRedactorService : IPiiRedactorService
     [GeneratedRegex(@"https?://[^\s]*rwservlet[^\s]*", RegexOptions.IgnoreCase)]
     private static partial Regex HuReportUrlRegex();
 
-    [GeneratedRegex(@"(?im)((?:student\s*name|name|اسم\s*الطالب(?:\s*الرباعي)?|الطالب)\s*[:：\-]\s*)([^\r\n|]+)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"(رقم\s*الطالب\s*[:：]\s*|[\d\u0660-\u0669]{5,10}\s*[:：]\s*الطالب\s*رقم)[^\r\n]+?(?=\s*(?:التخصص|حالة|$))")]
+    private static partial Regex ReportSampleStudentLineRegex();
+
+    [GeneratedRegex(@"(?m)^[\d\u0660-\u0669]{7}\s+[\u0621-\u064A]+(?:\s+[\u0621-\u064A]+){1,4}")]
+    private static partial Regex StandaloneSevenDigitStudentLineRegex();
+
+    [GeneratedRegex(@"(?im)((?:student\s*(?:id|no|number)|university\s*(?:id|no|number)|الرقم\s*الجامعي|رقم\s*الطالب|مقرلا\s*يعماجلا|الرقم\s*الوطني)\s*[:：\-]\s*)([\d\u0660-\u0669]{4,12}(?:-[\d\u0660-\u0669]{3,6})?)", RegexOptions.IgnoreCase)]
+    private static partial Regex LabeledStudentIdRegex();
+
+    [GeneratedRegex(@"(?im)((?:student\s*name|اسم\s*الطالب(?:\s*الرباعي)?|مسا\s*بلاطلا)\s*[:：\-]\s*)([^\r\n|:]+?)(?=\s+(?:مقرلا|الرقم|رقم|التخصص|student|id|$))", RegexOptions.IgnoreCase)]
     private static partial Regex LabeledStudentNameRegex();
 
-    [GeneratedRegex(@"(?im)((?:student\s*(?:id|no|number)|university\s*(?:id|no|number)|الرقم\s*الجامعي|رقم\s*الطالب|الرقم\s*الوطني)\s*[:：\-]\s*)([\d\u0660-\u0669]{5,12})", RegexOptions.IgnoreCase)]
-    private static partial Regex LabeledStudentIdRegex();
+    [GeneratedRegex(@"(?<!\d)(?:19|20)\d{2}-\d{3,6}(?!\d)")]
+    private static partial Regex HyphenatedStudentIdRegex();
+
+    [GeneratedRegex(@"[^\r\n:]{2,40}(?=\s*[:：]\s*الطالب\s+اسم)")]
+    private static partial Regex ReversedArabicStudentNameRegex();
 
     [GeneratedRegex(@"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")]
     private static partial Regex EmailRegex();
 
     [GeneratedRegex(@"(?<!\d)(?:\+?962|00962|0)7[789]\d{7}(?!\d)")]
     private static partial Regex PhoneRegex();
-
-    [GeneratedRegex(@"(?<![\dA-Za-z\-/])(?:20\d{5,8}|2[1-9]\d{5,8}|19\d{5,8}|[\u0660-\u0669]{7,10})(?![\dA-Za-z])")]
-    private static partial Regex StudentIdTokenRegex();
 }
