@@ -4,9 +4,11 @@ public static class Person2ServiceExtensions
 {
     public static IServiceCollection AddPerson2Services(this IServiceCollection services)
     {
+        services.AddHttpClient();
         services.AddSingleton<IPiiRedactorService, PiiRedactorService>();
         services.AddSingleton<IGuideIndexService, GuideIndexService>();
         services.AddSingleton<IPlanParserService, PlanParserService>();
+        services.AddScoped<IPlanWorkflowService, PlanWorkflowService>();
         services.AddSingleton<IHuStudentAuthService, HuStudentAuthService>();
 
         services.AddHttpClient<IHuPortalService, HuPortalService>(client =>
