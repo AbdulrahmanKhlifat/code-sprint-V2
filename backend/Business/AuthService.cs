@@ -105,7 +105,7 @@ public class AuthService
         return student is null ? null : ToProfile(student);
     }
 
-    private string GenerateJwt(Student student)
+    public string GenerateJwt(Student student)
     {
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_jwtSecret));
         var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);

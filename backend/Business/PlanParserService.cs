@@ -135,23 +135,54 @@ public partial class PlanParserService : IPlanParserService
                 generationConfig = new { temperature = 0.0 }
             };
 
-            var client = _httpClientFactory?.CreateClient() ?? new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-            var url = $"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={apiKey}";
-            using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
-            using var resp = await client.PostAsync(url, content, ct);
+            var client = _httpClientFactory?.CreateClient() ?? new HttpClient { Timeout = TimeSpan.FromSeconds(45) };
+            client.Timeout = TimeSpan.FromSeconds(45);
+            var payloadJson = JsonSerializer.Serialize(payload);
+            var envModel = Environment.GetEnvironmentVariable("GEMINI_MODEL");
+            var candidateModels = new[]
+                {
+                    envModel,
+                    "gemini-3-flash-preview",
+                    "gemini-3.5-flash-lite",
+                    "gemini-3.1-flash-lite-preview"
+                }
+                .Where(m => !string.IsNullOrWhiteSpace(m))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
 
-            if (!resp.IsSuccessStatusCode)
+            HttpResponseMessage? resp = null;
+            int lastStatus = 0;
+            foreach (var model in candidateModels)
+            {
+                var url = $"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={apiKey}";
+                using var content = new StringContent(payloadJson, Encoding.UTF8, "application/json");
+                var attempt = await client.PostAsync(url, content, ct);
+                lastStatus = (int)attempt.StatusCode;
+                if (attempt.IsSuccessStatusCode)
+                {
+                    resp = attempt;
+                    break;
+                }
+                attempt.Dispose();
+                if (lastStatus is not (404 or 429 or 503))
+                {
+                    break;
+                }
+            }
+
+            if (resp is null)
             {
                 var failed = ParseExtractedText(string.Empty, piiContext, catalogCodes);
                 return failed with
                 {
                     Warnings = failed.Warnings
-                        .Concat([$"Vision OCR returned HTTP {(int)resp.StatusCode}. Please retry or upload a PDF."])
+                        .Concat([$"Vision OCR returned HTTP {lastStatus}. Please retry or upload a PDF."])
                         .ToList()
                 };
             }
 
-            var body = await resp.Content.ReadAsStringAsync(ct);
+            using var okResp = resp;
+            var body = await okResp.Content.ReadAsStringAsync(ct);
             using var doc = JsonDocument.Parse(body);
             var transcribed = doc.RootElement
                 .GetProperty("candidates")[0]

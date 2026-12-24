@@ -1,7 +1,11 @@
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
+using backend.Data;
+using backend.Data.Entities;
 using backend.DTOs;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace backend.Business;
 
@@ -39,16 +43,21 @@ public class HuStudentAuthService : IHuStudentAuthService
 {
     private readonly IHuPortalService _huPortal;
     private readonly IPlanParserService _planParser;
+    private readonly IServiceScopeFactory? _scopeFactory;
     private readonly byte[] _aesKey;
 
     private readonly ConcurrentDictionary<string, PendingRegistration> _pendingRegistrations = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, StoredStudentAccount> _accountsByStdNo = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, string> _sessionTokenToStdNo = new(StringComparer.Ordinal);
 
-    public HuStudentAuthService(IHuPortalService huPortal, IPlanParserService planParser)
+    public HuStudentAuthService(
+        IHuPortalService huPortal,
+        IPlanParserService planParser,
+        IServiceScopeFactory? scopeFactory = null)
     {
         _huPortal = huPortal;
         _planParser = planParser;
+        _scopeFactory = scopeFactory;
         _aesKey = DeriveAesKeyFromEnv();
     }
 
@@ -148,28 +157,46 @@ public class HuStudentAuthService : IHuStudentAuthService
                 verifyResult.MessageAr));
         }
 
-        // Encrypt the HU GeneratedKey (Footer) before storing
-        var encryptedFooter = EncryptSecret(verifyResult.FooterKey);
+        var plaintextFooter = verifyResult.FooterKey.Trim();
 
-        // Fetch and parse the student's academic plan PDF ONCE right now and cache it
+        // 1. Fetch & parse the online academic progress PDF using the plaintext Footer key BEFORE encryption
         ParsedPlanResponseDto? initialPlan = null;
-        var (pdfOk, pdfBytes, _) = await _huPortal.DownloadAcademicPlanPdfAsync(stdNo, verifyResult.FooterKey, ct);
+        var activeCatalog = await TryGetActiveCatalogCodesAsync(ct);
+        var (pdfOk, pdfBytes, _) = await _huPortal.DownloadAcademicPlanPdfAsync(stdNo, plaintextFooter, ct);
         if (pdfOk && pdfBytes is not null)
         {
             var piiContext = new PiiRedactionContext(
                 StudentName: pending.DisplayName,
                 UniversityNumber: stdNo);
-            initialPlan = _planParser.ParsePdf(pdfBytes, piiContext);
+            initialPlan = _planParser.ParsePdf(pdfBytes, piiContext, activeCatalog);
         }
 
+        // 2. Now encrypt the HU GeneratedKey (Footer) with AES-256-GCM before storing at rest
+        var encryptedFooter = EncryptSecret(plaintextFooter);
+
+        var hasParsedCourses = initialPlan is not null && initialPlan.Courses.Count > 0;
+        var (studentId, authToken, persistedPlan) = await TryPersistStudentAndPlanAsync(
+            stdNo,
+            pending.DisplayName,
+            pending.PasswordHash,
+            hasParsedCourses ? initialPlan : null,
+            ct);
+
+        if (persistedPlan is not null)
+        {
+            initialPlan = persistedPlan;
+        }
+
+        var offerManualUpload = !hasParsedCourses;
+
         var account = new StoredStudentAccount(
-            StudentId: Guid.NewGuid(),
+            StudentId: studentId,
             StudentNumber: stdNo,
             DisplayName: pending.DisplayName,
             PasswordHash: pending.PasswordHash,
             PasswordSalt: pending.PasswordSalt,
             EncryptedFooterKey: encryptedFooter,
-            CachedPlan: initialPlan,
+            CachedPlan: hasParsedCourses ? initialPlan : null,
             RegisteredAt: DateTime.UtcNow);
 
         _accountsByStdNo[stdNo] = account;
@@ -182,10 +209,16 @@ public class HuStudentAuthService : IHuStudentAuthService
             StudentId: account.StudentId,
             SessionToken: sessionToken,
             DisplayName: account.DisplayName,
-            HasCachedPlan: initialPlan is not null,
-            InitialPlan: initialPlan,
-            Message: "Registration complete! Next time, log in using only your student number and password.",
-            MessageAr: "تم إتمام التسجيل بنجاح! في المرات القادمة يمكنك الدخول باستخدام الرقم الجامعي وكلمة المرور فقط."));
+            HasCachedPlan: hasParsedCourses,
+            InitialPlan: hasParsedCourses ? initialPlan : null,
+            Message: hasParsedCourses
+                ? "Registration complete! Your academic plan was parsed online. Next time, log in with password only."
+                : "Registration complete, but your online academic plan did not appear. Please upload your study plan PDF or image manually.",
+            MessageAr: hasParsedCourses
+                ? "تم إتمام التسجيل وتحليل خطتك الدراسية إلكترونياً! في المرات القادمة يمكنك الدخول بكلمة المرور فقط."
+                : "تم إتمام التسجيل، ولكن لم تظهر خطتك الدراسية إلكترونياً. يرجى رفع ملف الخطة الدراسية (PDF أو صورة) يدوياً.",
+            AuthToken: authToken,
+            OfferManualUpload: offerManualUpload));
     }
 
     public (int StatusCode, HuAuthSessionResponseDto Response) LoginWithPassword(HuLoginRequestDto request)
@@ -209,16 +242,24 @@ public class HuStudentAuthService : IHuStudentAuthService
         }
 
         var sessionToken = IssueSessionToken(stdNo);
+        var authToken = TryIssueJwtForStudent(account);
+        var hasCachedCourses = account.CachedPlan is not null && account.CachedPlan.Courses.Count > 0;
 
         return (200, new HuAuthSessionResponseDto(
             Success: true,
             StudentId: account.StudentId,
             SessionToken: sessionToken,
             DisplayName: account.DisplayName,
-            HasCachedPlan: account.CachedPlan is not null,
-            InitialPlan: account.CachedPlan,
-            Message: "Logged in successfully (password only — no OTP required).",
-            MessageAr: "تم تسجيل الدخول بنجاح باستخدام كلمة المرور."));
+            HasCachedPlan: hasCachedCourses,
+            InitialPlan: hasCachedCourses ? account.CachedPlan : null,
+            Message: hasCachedCourses
+                ? "Logged in successfully (password only — no OTP required)."
+                : "Logged in successfully. Your online plan is not cached yet — you can refresh online or upload your study plan manually.",
+            MessageAr: hasCachedCourses
+                ? "تم تسجيل الدخول بنجاح باستخدام كلمة المرور."
+                : "تم تسجيل الدخول بنجاح. لم يتم العثور على خطة محفوظة — يمكنك تحديثها إلكترونياً أو رفع ملف الخطة يدوياً.",
+            AuthToken: authToken,
+            OfferManualUpload: !hasCachedCourses));
     }
 
     public async Task<(int StatusCode, HuSyncPlanResponseDto Response)> GetOrRefreshPlanAsync(
@@ -234,7 +275,7 @@ public class HuStudentAuthService : IHuStudentAuthService
                 "جلسة الطالب غير صالحة أو مفقودة."));
         }
 
-        if (!forceRefresh && account!.CachedPlan is not null)
+        if (!forceRefresh && account!.CachedPlan is not null && account.CachedPlan.Courses.Count > 0)
         {
             return (200, new HuSyncPlanResponseDto(
                 Success: true,
@@ -242,7 +283,8 @@ public class HuStudentAuthService : IHuStudentAuthService
                 FromCache: true,
                 Plan: account.CachedPlan,
                 Message: "Loaded your cached academic plan (no HU server call needed).",
-                MessageAr: "تم تحميل خطتك الدراسية المحفوظة."));
+                MessageAr: "تم تحميل خطتك الدراسية المحفوظة.",
+                OfferManualUpload: false));
         }
 
         var footerKey = DecryptSecret(account!.EncryptedFooterKey);
@@ -251,15 +293,40 @@ public class HuStudentAuthService : IHuStudentAuthService
         {
             return (502, new HuSyncPlanResponseDto(
                 false, "hu_portal", false, null,
-                err ?? "Failed to refresh academic plan from HU portal.",
-                "تعذر تحديث الخطة الدراسية من بوابة الجامعة."));
+                (err ?? "Failed to refresh academic plan from HU portal.") + " Please upload your study plan PDF or image manually.",
+                "تعذر جلب الخطة الدراسية من بوابة الجامعة. يرجى رفع ملف الخطة الدراسية (PDF أو صورة) يدوياً.",
+                OfferManualUpload: true));
         }
 
         var piiContext = new PiiRedactionContext(
             StudentName: account.DisplayName,
             UniversityNumber: account.StudentNumber);
 
-        var parsed = _planParser.ParsePdf(pdfBytes, piiContext);
+        var activeCatalog = await TryGetActiveCatalogCodesAsync(ct);
+        var parsed = _planParser.ParsePdf(pdfBytes, piiContext, activeCatalog);
+        if (parsed.Courses.Count == 0)
+        {
+            return (200, new HuSyncPlanResponseDto(
+                Success: false,
+                Source: "hu_portal",
+                FromCache: false,
+                Plan: parsed,
+                Message: "Your online academic plan did not contain readable courses. Please upload your study plan PDF or image manually.",
+                MessageAr: "لم تظهر مواد مقروءة في خطتك الدراسية الإلكترونية. يرجى رفع ملف الخطة الدراسية (PDF أو صورة) يدوياً.",
+                OfferManualUpload: true));
+        }
+
+        var (_, _, persisted) = await TryPersistStudentAndPlanAsync(
+            account.StudentNumber,
+            account.DisplayName,
+            account.PasswordHash,
+            parsed,
+            ct);
+        if (persisted is not null)
+        {
+            parsed = persisted;
+        }
+
         _accountsByStdNo[account.StudentNumber] = account with { CachedPlan = parsed };
 
         return (200, new HuSyncPlanResponseDto(
@@ -268,7 +335,8 @@ public class HuStudentAuthService : IHuStudentAuthService
             FromCache: false,
             Plan: parsed,
             Message: "Academic plan refreshed from HU portal and cached.",
-            MessageAr: "تم تحديث الخطة الدراسية من بوابة الجامعة بنجاح."));
+            MessageAr: "تم تحديث الخطة الدراسية من بوابة الجامعة بنجاح.",
+            OfferManualUpload: false));
     }
 
     public async Task<(int StatusCode, HuAvailableCoursesResponseDto Response)> GetAvailableCoursesAsync(
@@ -341,6 +409,110 @@ public class HuStudentAuthService : IHuStudentAuthService
         using var aes = new AesGcm(_aesKey, 16);
         aes.Decrypt(nonce, cipherBytes, tag, plainBytes);
         return Encoding.UTF8.GetString(plainBytes);
+    }
+
+    private async Task<IReadOnlySet<string>?> TryGetActiveCatalogCodesAsync(CancellationToken ct)
+    {
+        if (_scopeFactory is null) return null;
+        try
+        {
+            using var scope = _scopeFactory.CreateScope();
+            var workflow = scope.ServiceProvider.GetService<IPlanWorkflowService>();
+            if (workflow is null) return null;
+            var codes = await workflow.GetActiveCatalogCodesAsync(ct);
+            return codes.Count > 0 ? codes : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private async Task<(Guid StudentId, string? AuthToken, ParsedPlanResponseDto? PersistedPlan)> TryPersistStudentAndPlanAsync(
+        string studentNumber,
+        string displayName,
+        byte[] passwordHash,
+        ParsedPlanResponseDto? parsedPlan,
+        CancellationToken ct)
+    {
+        if (_scopeFactory is null)
+        {
+            return (Guid.NewGuid(), null, parsedPlan);
+        }
+
+        try
+        {
+            using var scope = _scopeFactory.CreateScope();
+            var db = scope.ServiceProvider.GetService<AppDbContext>();
+            var authService = scope.ServiceProvider.GetService<AuthService>();
+            var workflow = scope.ServiceProvider.GetService<IPlanWorkflowService>();
+
+            if (db is null)
+            {
+                return (Guid.NewGuid(), null, parsedPlan);
+            }
+
+            var syntheticEmail = $"{studentNumber}@hu.student.local";
+            var student = await db.Students.FirstOrDefaultAsync(
+                s => s.UniversityNumber == studentNumber || s.Email == syntheticEmail,
+                ct);
+
+            if (student is null)
+            {
+                student = new Student
+                {
+                    Id = Guid.NewGuid(),
+                    Email = syntheticEmail,
+                    PasswordHash = Convert.ToBase64String(passwordHash),
+                    Role = "student",
+                    DisplayName = displayName,
+                    UniversityNumber = studentNumber,
+                    CreatedAt = DateTime.UtcNow
+                };
+                db.Students.Add(student);
+                await db.SaveChangesAsync(ct);
+            }
+
+            var jwt = authService?.GenerateJwt(student);
+            var updatedPlan = parsedPlan;
+
+            if (parsedPlan is not null && parsedPlan.Courses.Count > 0 && workflow is not null)
+            {
+                var saved = await workflow.SaveParsedPlanAsync(
+                    student.Id,
+                    parsedPlan,
+                    $"hu-{studentNumber}-plan.pdf",
+                    ct);
+                updatedPlan = parsedPlan with { PlanId = saved.PlanId };
+            }
+
+            return (student.Id, jwt, updatedPlan);
+        }
+        catch
+        {
+            return (Guid.NewGuid(), null, parsedPlan);
+        }
+    }
+
+    private string? TryIssueJwtForStudent(StoredStudentAccount account)
+    {
+        if (_scopeFactory is null) return null;
+        try
+        {
+            using var scope = _scopeFactory.CreateScope();
+            var db = scope.ServiceProvider.GetService<AppDbContext>();
+            var authService = scope.ServiceProvider.GetService<AuthService>();
+            if (db is null || authService is null) return null;
+
+            var syntheticEmail = $"{account.StudentNumber}@hu.student.local";
+            var student = db.Students.AsNoTracking().FirstOrDefault(
+                s => s.Id == account.StudentId || s.UniversityNumber == account.StudentNumber || s.Email == syntheticEmail);
+            return student is null ? null : authService.GenerateJwt(student);
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private static byte[] DeriveAesKeyFromEnv()

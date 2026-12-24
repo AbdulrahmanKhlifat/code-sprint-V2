@@ -149,15 +149,24 @@ loginForm.addEventListener('submit', async (event) => {
           body: JSON.stringify({ studentNumber: identifier, password }),
         });
 
-        if (huData?.success && huData?.sessionToken) {
-          localStorage.setItem('huSessionToken', huData.sessionToken);
-          ApiClient.setAuth(huData.sessionToken, {
+        if (huData?.success && (huData?.sessionToken || huData?.authToken)) {
+          if (huData.sessionToken) {
+            localStorage.setItem('huSessionToken', huData.sessionToken);
+          }
+          ApiClient.setAuth(huData.authToken || huData.sessionToken, {
             id: huData.studentId,
             role: 'student',
             displayName: huData.displayName || 'Student',
           });
           if (huData.initialPlan?.planId) {
             ApiClient.setActivePlanId(huData.initialPlan.planId);
+          }
+          if (huData.initialPlan && Array.isArray(huData.initialPlan.courses) && huData.initialPlan.courses.length > 0) {
+            sessionStorage.setItem('huInitialPlan', JSON.stringify(huData.initialPlan));
+            sessionStorage.removeItem('huOfferManualUpload');
+          } else if (huData.offerManualUpload || !huData.hasCachedPlan) {
+            sessionStorage.removeItem('huInitialPlan');
+            sessionStorage.setItem('huOfferManualUpload', '1');
           }
           showToast(currentLang === 'ar' ? 'تم تسجيل الدخول بنجاح!' : 'Signed in with password — no OTP required!');
           setTimeout(() => { window.location.href = 'student-verify.html'; }, 350);

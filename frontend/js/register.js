@@ -285,7 +285,7 @@ registerForm.addEventListener('submit', async (event) => {
     showToast(currentLang === 'ar' ? 'تم إرسال رمز التحقق بنجاح!' : 'One-Time OTP sent to your phone!');
     goToStep(2);
   } catch (err) {
-    showMsg(err.message || 'Could not send OTP. Please check your student ID and mobile.', 'error');
+    showMsg(step1Message, err.message || 'Could not send OTP. Please check your student ID and mobile.', 'error');
   } finally {
     sendOtpBtn.disabled = false;
     sendOtpSpinner.classList.add('hidden');
@@ -314,9 +314,11 @@ otpForm.addEventListener('submit', async (event) => {
       body: JSON.stringify({ studentNumber: pendingStudent.studentNumber, otp }),
     });
 
-    if (data?.sessionToken) {
-      localStorage.setItem('huSessionToken', data.sessionToken);
-      ApiClient.setAuth(data.sessionToken, {
+    if (data?.sessionToken || data?.authToken) {
+      if (data.sessionToken) {
+        localStorage.setItem('huSessionToken', data.sessionToken);
+      }
+      ApiClient.setAuth(data.authToken || data.sessionToken, {
         id: data.studentId,
         role: 'student',
         displayName: data.displayName || pendingStudent.displayName,
@@ -324,16 +326,27 @@ otpForm.addEventListener('submit', async (event) => {
       if (data.initialPlan?.planId) {
         ApiClient.setActivePlanId(data.initialPlan.planId);
       }
+      if (data.initialPlan && Array.isArray(data.initialPlan.courses) && data.initialPlan.courses.length > 0) {
+        sessionStorage.setItem('huInitialPlan', JSON.stringify(data.initialPlan));
+        sessionStorage.removeItem('huOfferManualUpload');
+      } else if (data.offerManualUpload || !data.hasCachedPlan) {
+        sessionStorage.removeItem('huInitialPlan');
+        sessionStorage.setItem('huOfferManualUpload', '1');
+      }
     }
 
     showToast(
-      currentLang === 'ar'
-        ? 'تم تفعيل حسابك ومزامنة خطتك الدراسية!'
-        : 'Account verified & study plan synced!'
+      data?.offerManualUpload
+        ? (currentLang === 'ar'
+            ? 'تم تفعيل حسابك! لم تظهر الخطة تلقائياً — يمكنك رفعها يدوياً في الصفحة التالية.'
+            : 'Account verified! Online plan did not appear — you can upload it manually next.')
+        : (currentLang === 'ar'
+            ? 'تم تفعيل حسابك ومزامنة خطتك الدراسية!'
+            : 'Account verified & study plan synced!')
     );
     setTimeout(() => { window.location.href = 'student-verify.html'; }, 450);
   } catch (err) {
-    showMsg(err.message || 'Invalid or expired OTP code.', 'error');
+    showMsg(step2Message, err.message || 'Invalid or expired OTP code.', 'error');
   } finally {
     verifyOtpBtn.disabled = false;
     verifyOtpSpinner.classList.add('hidden');
@@ -352,7 +365,7 @@ resendOtpBtn.addEventListener('click', async () => {
     showToast(currentLang === 'ar' ? 'تمت إعادة إرسال رمز التحقق.' : 'OTP resent to your mobile.');
     startResendCountdown(60);
   } catch (err) {
-    showMsg(err.message || 'Please wait before requesting another OTP.', 'error');
+    showMsg(step2Message, err.message || 'Please wait before requesting another OTP.', 'error');
   }
 });
 

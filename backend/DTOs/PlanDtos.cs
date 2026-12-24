@@ -48,9 +48,12 @@ public record StudyPlanResponse(
 
 public record ConfirmPlanCourseUpdate(
     Guid Id,
-    string MatchedCatalogCode,
+    string? MatchedCatalogCode,
     string? Grade,
-    string Status);
+    string? Status,
+    string? CourseCode = null,
+    int? Credits = null,
+    bool Acknowledged = false);
 
 public record ConfirmPlanRequest(
     decimal? ConfirmedGpa,

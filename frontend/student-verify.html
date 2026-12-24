@@ -141,8 +141,67 @@
         </div>
       </section>
 
+      <!-- Online HU Academic Progress Sync -->
+      <section class="sf-card hu-sync-card" aria-label="Online HU Academic Progress Sync">
+        <div class="hu-sync-header">
+          <div>
+            <h2 class="sf-card-title" data-i18n="sv_hu_sync_title">Sync Online from HU Academic Progress API</h2>
+            <p class="sf-card-subtitle" data-i18n="sv_hu_sync_sub">
+              Fetch and parse your live study plan PDF directly using your Student Number and Footer key (before encryption).
+            </p>
+          </div>
+          <button type="button" id="huRefreshSessionBtn" class="btn-outline hidden" data-i18n="sv_hu_refresh">
+            Refresh Linked HU Plan
+          </button>
+        </div>
+
+        <form id="huSyncForm" class="hu-sync-form" novalidate>
+          <div class="hu-sync-field">
+            <label for="huStudentNumberInput" data-i18n="sv_hu_std_no">Student Number</label>
+            <input
+              type="text"
+              id="huStudentNumberInput"
+              dir="ltr"
+              class="hu-sync-input"
+              placeholder="e.g. 2232856"
+              autocomplete="off"
+            />
+          </div>
+          <div class="hu-sync-field hu-sync-field-wide">
+            <label for="huFooterKeyInput" data-i18n="sv_hu_footer_key">Footer Key (Before Encryption)</label>
+            <input
+              type="password"
+              id="huFooterKeyInput"
+              dir="ltr"
+              class="hu-sync-input"
+              placeholder="Paste raw HU GeneratedKey / Footer"
+              autocomplete="off"
+            />
+          </div>
+          <div class="hu-sync-action">
+            <button type="submit" id="huSyncSubmitBtn" class="btn-teal-solid" data-i18n="sv_hu_sync_btn">
+              Fetch &amp; Parse Online
+            </button>
+          </div>
+        </form>
+        <p id="huSyncStatusMsg" class="hu-sync-status hidden" role="status"></p>
+      </section>
+
+      <!-- Fallback Banner: shown whenever the online plan does not appear -->
+      <section id="manualUploadFallbackBanner" class="sf-card fallback-upload-banner hidden" role="alert">
+        <div class="fallback-upload-content">
+          <strong id="fallbackBannerTitle" data-i18n="sv_fallback_title">Online study plan did not appear</strong>
+          <p id="fallbackBannerMessage" data-i18n="sv_fallback_msg">
+            We could not load your academic progress report online. You can upload your study plan PDF or image (PNG / JPG) below instead.
+          </p>
+        </div>
+        <button type="button" id="fallbackUploadBtn" class="btn-teal-solid" data-i18n="sv_fallback_btn">
+          Upload Study Plan (PDF / PNG)
+        </button>
+      </section>
+
       <!-- Uploaded Plan Info Bar -->
-      <section class="sf-card file-bar">
+      <section id="manualUploadBar" class="sf-card file-bar">
         <input type="file" id="planFileInput" accept=".pdf,.png,.jpg,.jpeg" class="hidden" />
         <div class="file-bar-left">
           <div class="pdf-icon-wrap" aria-hidden="true">

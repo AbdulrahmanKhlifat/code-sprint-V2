@@ -21,6 +21,14 @@ public interface IPlanWorkflowService
         Guid currentUserId,
         ConfirmPlanRequest request,
         CancellationToken ct = default);
+
+    Task<HashSet<string>> GetActiveCatalogCodesAsync(CancellationToken ct = default);
+
+    Task<StudyPlanResponse> SaveParsedPlanAsync(
+        Guid studentId,
+        ParsedPlanResponseDto parsed,
+        string fileName,
+        CancellationToken ct = default);
 }
 
 /// <summary>
@@ -72,24 +80,7 @@ public class PlanWorkflowService : IPlanWorkflowService
                 "يُسمح فقط برفع ملفات الخطة الدراسية بصيغة PDF أو PNG أو JPG.")));
         }
 
-        // Load active catalog codes so the parser strictly validates every course code against the loaded catalog
-        var activeTerm = await _db.DatasetMetadata
-            .AsNoTracking()
-            .Where(m => m.IsActive)
-            .OrderByDescending(m => m.UploadedAt)
-            .Select(m => m.TermCode)
-            .FirstOrDefaultAsync(ct);
-
-        var catalogQuery = _db.Courses.AsNoTracking();
-        if (!string.IsNullOrWhiteSpace(activeTerm))
-        {
-            catalogQuery = catalogQuery.Where(c => c.TermCode == activeTerm);
-        }
-
-        var catalogCodes = (await catalogQuery
-            .Select(c => c.Code)
-            .ToListAsync(ct))
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var catalogCodes = await GetActiveCatalogCodesAsync(ct);
 
         var owner = await _db.Students.AsNoTracking().FirstOrDefaultAsync(s => s.Id == studentId, ct);
         var piiContext = new PiiRedactionContext(
@@ -113,11 +104,42 @@ public class PlanWorkflowService : IPlanWorkflowService
                 "تعذر قراءة ملف الخطة الدراسية المرفوع. يرجى التأكد من سلامة الملف.")));
         }
 
+        var saved = await SaveParsedPlanAsync(studentId, parsed, Path.GetFileName(fileName ?? "study-plan" + ext), ct);
+        return (201, saved, null);
+    }
+
+    public async Task<HashSet<string>> GetActiveCatalogCodesAsync(CancellationToken ct = default)
+    {
+        var activeTerm = await _db.DatasetMetadata
+            .AsNoTracking()
+            .Where(m => m.IsActive)
+            .OrderByDescending(m => m.UploadedAt)
+            .Select(m => m.TermCode)
+            .FirstOrDefaultAsync(ct);
+
+        var catalogQuery = _db.Courses.AsNoTracking();
+        if (!string.IsNullOrWhiteSpace(activeTerm))
+        {
+            catalogQuery = catalogQuery.Where(c => c.TermCode == activeTerm);
+        }
+
+        return (await catalogQuery
+            .Select(c => c.Code)
+            .ToListAsync(ct))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
+
+    public async Task<StudyPlanResponse> SaveParsedPlanAsync(
+        Guid studentId,
+        ParsedPlanResponseDto parsed,
+        string fileName,
+        CancellationToken ct = default)
+    {
         var planEntity = new StudentPlan
         {
             Id = parsed.PlanId,
             StudentId = studentId,
-            FileName = Path.GetFileName(fileName ?? "study-plan" + ext),
+            FileName = Path.GetFileName(string.IsNullOrWhiteSpace(fileName) ? "study-plan.pdf" : fileName),
             Status = "draft",
             IsConfirmed = false,
             ConfirmedAt = null,
@@ -157,7 +179,7 @@ public class PlanWorkflowService : IPlanWorkflowService
         _db.StudentPlans.Add(planEntity);
         await _db.SaveChangesAsync(ct);
 
-        return (201, StudentResourceService.MapPlan(planEntity), null);
+        return StudentResourceService.MapPlan(planEntity);
     }
 
     public async Task<(int StatusCode, ConfirmPlanResponse? Data, ErrorResponse? Error)> ConfirmPlanAsync(
@@ -187,7 +209,10 @@ public class PlanWorkflowService : IPlanWorkflowService
                 "لا تملك صلاحية تأكيد خطة طالب آخر.")));
         }
 
-        // Apply student resolutions for course rows & re-classify grade symbols strictly
+        // Apply student inline edits (courseCode, grade, credits, acknowledged) & re-classify grade symbols strictly
+        var explicitlyAcknowledgedRowIds = new HashSet<Guid>();
+        var anyGradeOrCreditsChanged = false;
+
         if (request.Courses is not null)
         {
             var updatesById = request.Courses.ToDictionary(u => u.Id);
@@ -195,14 +220,27 @@ public class PlanWorkflowService : IPlanWorkflowService
             {
                 if (updatesById.TryGetValue(course.Id, out var upd))
                 {
-                    course.MatchedCatalogCode = string.IsNullOrWhiteSpace(upd.MatchedCatalogCode)
-                        ? null
-                        : upd.MatchedCatalogCode.Trim();
-                    course.Grade = string.IsNullOrWhiteSpace(upd.Grade) ? null : upd.Grade.Trim();
+                    var editedCode = !string.IsNullOrWhiteSpace(upd.CourseCode)
+                        ? upd.CourseCode.Trim()
+                        : (!string.IsNullOrWhiteSpace(upd.MatchedCatalogCode)
+                            ? upd.MatchedCatalogCode.Trim()
+                            : null);
 
-                    if (!string.IsNullOrWhiteSpace(course.Grade))
+                    course.MatchedCatalogCode = editedCode;
+
+                    if (upd.Credits.HasValue && upd.Credits.Value is >= 0 and <= 12 && upd.Credits.Value != course.Credits)
                     {
-                        var (canonicalGrade, derivedStatus) = ArabicTextNormalizer.ParseGradeAndStatus(course.Grade);
+                        course.Credits = upd.Credits.Value;
+                        anyGradeOrCreditsChanged = true;
+                    }
+
+                    var previousGrade = course.Grade;
+                    var previousStatus = course.Status;
+                    var rawGrade = string.IsNullOrWhiteSpace(upd.Grade) ? null : upd.Grade.Trim();
+
+                    if (!string.IsNullOrWhiteSpace(rawGrade))
+                    {
+                        var (canonicalGrade, derivedStatus) = ArabicTextNormalizer.ParseGradeAndStatus(rawGrade);
                         if (canonicalGrade is not null)
                         {
                             course.Grade = canonicalGrade;
@@ -210,14 +248,29 @@ public class PlanWorkflowService : IPlanWorkflowService
                         }
                         else
                         {
+                            course.Grade = rawGrade;
                             course.Status = "unreadable";
                         }
                     }
                     else
                     {
+                        course.Grade = null;
                         course.Status = string.IsNullOrWhiteSpace(upd.Status)
                             ? "unreadable"
                             : upd.Status.Trim().ToLowerInvariant();
+                    }
+
+                    if (!string.Equals(previousGrade, course.Grade, StringComparison.OrdinalIgnoreCase) ||
+                        !string.Equals(previousStatus, course.Status, StringComparison.OrdinalIgnoreCase))
+                    {
+                        anyGradeOrCreditsChanged = true;
+                    }
+
+                    if (upd.Acknowledged &&
+                        !string.Equals(course.Status, "unreadable", StringComparison.OrdinalIgnoreCase) &&
+                        !string.IsNullOrWhiteSpace(course.MatchedCatalogCode))
+                    {
+                        explicitlyAcknowledgedRowIds.Add(course.Id);
                     }
 
                     course.NeedsReview = course.Status == "unreadable" || string.IsNullOrWhiteSpace(course.MatchedCatalogCode);
@@ -244,12 +297,12 @@ public class PlanWorkflowService : IPlanWorkflowService
         var catalogCodes = (await catalogQuery.Select(c => c.Code).ToListAsync(ct))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        // Determine which plan questions the student explicitly acknowledged/resolved in this request
+        // Determine which plan questions/rows the student explicitly acknowledged or edited
         var resolvedQuestionIds = (request.ResolvedQuestionIds ?? Array.Empty<string>())
             .Where(id => !string.IsNullOrWhiteSpace(id))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        var acknowledgedUnknownRowIds = new HashSet<Guid>();
+        var acknowledgedUnknownRowIds = new HashSet<Guid>(explicitlyAcknowledgedRowIds);
         if (!string.IsNullOrWhiteSpace(plan.QuestionsJson) && resolvedQuestionIds.Count > 0)
         {
             try
@@ -276,7 +329,7 @@ public class PlanWorkflowService : IPlanWorkflowService
         var unresolved = plan.Courses
             .Where(c =>
                 string.Equals(c.Status, "unreadable", StringComparison.OrdinalIgnoreCase) ||
-                string.IsNullOrWhiteSpace(c.MatchedCatalogCode) && !acknowledgedUnknownRowIds.Contains(c.Id) ||
+                (string.IsNullOrWhiteSpace(c.MatchedCatalogCode) && !acknowledgedUnknownRowIds.Contains(c.Id)) ||
                 (!string.IsNullOrWhiteSpace(c.MatchedCatalogCode) &&
                  catalogCodes.Count > 0 &&
                  !catalogCodes.Contains(c.MatchedCatalogCode.Trim()) &&
@@ -293,10 +346,10 @@ public class PlanWorkflowService : IPlanWorkflowService
                 unresolved)));
         }
 
-        // Recompute GPA & completed hours (or apply student-confirmed values)
+        // Recompute GPA & completed hours (always recalculate when student edited grades or credits)
         var (recalcGpa, recalcHours) = RecalculateFromEntities(plan.Courses);
-        plan.CalculatedGpa = request.ConfirmedGpa ?? recalcGpa;
-        plan.CalculatedCompletedHours = request.ConfirmedCompletedHours ?? recalcHours;
+        plan.CalculatedGpa = anyGradeOrCreditsChanged ? recalcGpa : (request.ConfirmedGpa ?? recalcGpa);
+        plan.CalculatedCompletedHours = anyGradeOrCreditsChanged ? recalcHours : (request.ConfirmedCompletedHours ?? recalcHours);
         plan.IsOnProbation = plan.CalculatedGpa > 0m && plan.CalculatedGpa < 2.00m;
         plan.HasDiscrepancy = false;
         plan.QuestionsJson = "[]";

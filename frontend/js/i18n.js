@@ -113,6 +113,15 @@
       sv_transfer: 'Transfer Credits',
       sv_confirm_btn: 'Confirm Plan & Continue',
       sv_empty_courses: 'No parsed courses yet. Upload your study plan to extract and verify courses.',
+      sv_hu_sync_title: 'Sync Online from HU Academic Progress API',
+      sv_hu_sync_sub: 'Fetch and parse your live study plan PDF directly using your Student Number and Footer key (before encryption).',
+      sv_hu_refresh: 'Refresh Linked HU Plan',
+      sv_hu_std_no: 'Student Number',
+      sv_hu_footer_key: 'Footer Key (Before Encryption)',
+      sv_hu_sync_btn: 'Fetch & Parse Online',
+      sv_fallback_title: 'Online study plan did not appear',
+      sv_fallback_msg: 'We could not load your academic progress report online. You can upload your study plan PDF or image (PNG / JPG) below instead.',
+      sv_fallback_btn: 'Upload Study Plan (PDF / PNG)',
 
       // Student Eligible screen
       se_badge: 'Step 3 · Eligibility Engine (R1–R9)',
@@ -293,6 +302,15 @@
       sv_transfer: 'الساعات المعادلة',
       sv_confirm_btn: 'تأكيد الخطة والمتابعة',
       sv_empty_courses: 'لا توجد مواد مستخرجة بعد. ارفع خطتك الدراسية لاستخراج المواد والتحقق منها.',
+      sv_hu_sync_title: 'مزامنة الخطة إلكترونياً من بوابة الجامعة الهاشمية',
+      sv_hu_sync_sub: 'اجلب وحلّل ملف خطتك الدراسية مباشرة باستخدام الرقم الجامعي ومفتاح Footer (قبل التشفير).',
+      sv_hu_refresh: 'تحديث الخطة من البوابة',
+      sv_hu_std_no: 'الرقم الجامعي',
+      sv_hu_footer_key: 'مفتاح Footer (قبل التشفير)',
+      sv_hu_sync_btn: 'جلب وتحليل إلكترونياً',
+      sv_fallback_title: 'لم تظهر الخطة الدراسية إلكترونياً',
+      sv_fallback_msg: 'تعذر تحميل تقرير التقدم الأكاديمي إلكترونياً. يمكنك رفع ملف خطتك الدراسية (PDF أو صورة PNG/JPG) يدوياً أدناه.',
+      sv_fallback_btn: 'رفع الخطة الدراسية (PDF / PNG)',
 
       // Student Eligible screen
       se_badge: 'الخطوة ٣ · محرك الأهلية (R1–R9)',

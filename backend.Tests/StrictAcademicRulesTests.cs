@@ -182,6 +182,70 @@ public class StrictAcademicRulesTests
         Assert.Equal("UNRESOLVED_AMBIGUITIES", badGradeErr!.Error.Code);
     }
 
+    [Fact]
+    public async Task ConfirmPlan_AppliesInlineCourseCodeGradeCreditsAndAcknowledged_AndRecalculatesGpa()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options;
+        await using var db = new AppDbContext(options);
+
+        var studentId = Guid.NewGuid();
+        db.DatasetMetadata.Add(new DatasetMetadata { DatasetType = "catalog", TermCode = "2026-2", FileName = "catalog.csv", IsActive = true });
+        db.Courses.Add(new Course { TermCode = "2026-2", Code = "CS101", Name = "Intro", Credits = 3, Difficulty = 2 });
+
+        var row1Id = Guid.NewGuid();
+        var row2Id = Guid.NewGuid();
+        var plan = new StudentPlan
+        {
+            StudentId = studentId,
+            Status = "draft",
+            IsConfirmed = false,
+            CalculatedGpa = 0m,
+            CalculatedCompletedHours = 0,
+            Courses = new List<StudentPlanCourse>
+            {
+                // Unreadable grade + O/0 typo code
+                new() { Id = row1Id, RawCode = "CS1O1", MatchedCatalogCode = null, Credits = 3, Grade = null, Status = "unreadable", NeedsReview = true },
+                // Unknown transfer course with valid grade
+                new() { Id = row2Id, RawCode = "TR900", MatchedCatalogCode = null, Credits = 2, Grade = "B", Status = "passed", NeedsReview = true }
+            }
+        };
+        db.StudentPlans.Add(plan);
+        await db.SaveChangesAsync();
+
+        var workflow = new PlanWorkflowService(db, new PlanParserService(new PiiRedactorService()));
+        var (status, data, err) = await workflow.ConfirmPlanAsync(
+            plan.Id,
+            studentId,
+            new ConfirmPlanRequest(
+                ConfirmedGpa: null,
+                ConfirmedCompletedHours: null,
+                Courses: new[]
+                {
+                    new ConfirmPlanCourseUpdate(row1Id, null, "A", null, CourseCode: "CS101", Credits: 4, Acknowledged: true),
+                    new ConfirmPlanCourseUpdate(row2Id, null, "B", null, CourseCode: "TR900", Credits: 2, Acknowledged: true)
+                },
+                ResolvedQuestionIds: null));
+
+        Assert.Null(err);
+        Assert.Equal(200, status);
+        Assert.NotNull(data);
+        Assert.True(data!.IsConfirmed);
+        Assert.Equal("confirmed", data.Status);
+        // 4 cr * 4.0 (A) + 2 cr * 3.0 (B) = 22 / 6 = 3.67 GPA, 6 completed hours
+        Assert.Equal(6, data.CalculatedCompletedHours);
+        Assert.Equal(3.67m, data.CalculatedGpa);
+
+        var persisted = await db.StudentPlans.Include(p => p.Courses).FirstAsync(p => p.Id == plan.Id);
+        var persistedRow1 = persisted.Courses.First(c => c.Id == row1Id);
+        Assert.Equal("CS101", persistedRow1.MatchedCatalogCode);
+        Assert.Equal("A", persistedRow1.Grade);
+        Assert.Equal(4, persistedRow1.Credits);
+        Assert.Equal("passed", persistedRow1.Status);
+        Assert.False(persistedRow1.NeedsReview);
+    }
+
     // -------------------------------------------------------------------------
     // 2. Field Training Exclusivity Rule (7704041122 / التدريب الميداني / Field Training)
     // -------------------------------------------------------------------------

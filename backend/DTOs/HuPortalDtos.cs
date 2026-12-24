@@ -53,7 +53,9 @@ public record HuAuthSessionResponseDto(
     bool HasCachedPlan,
     ParsedPlanResponseDto? InitialPlan,
     string Message,
-    string MessageAr);
+    string MessageAr,
+    string? AuthToken = null,
+    bool OfferManualUpload = false);
 
 public record HuAvailableCoursesResponseDto(
     bool Success,
@@ -66,4 +68,5 @@ public record HuSyncPlanResponseDto(
     bool FromCache,
     ParsedPlanResponseDto? Plan,
     string? Message,
-    string? MessageAr);
+    string? MessageAr,
+    bool OfferManualUpload = false);

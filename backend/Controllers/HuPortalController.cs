@@ -18,15 +18,18 @@ public class HuPortalController : ControllerBase
     private readonly IHuStudentAuthService _huAuth;
     private readonly IHuPortalService _huPortal;
     private readonly IPlanParserService _planParser;
+    private readonly IPlanWorkflowService _planWorkflow;
 
     public HuPortalController(
         IHuStudentAuthService huAuth,
         IHuPortalService huPortal,
-        IPlanParserService planParser)
+        IPlanParserService planParser,
+        IPlanWorkflowService planWorkflow)
     {
         _huAuth = huAuth;
         _huPortal = huPortal;
         _planParser = planParser;
+        _planWorkflow = planWorkflow;
     }
 
     // =========================================================================
@@ -141,6 +144,7 @@ public class HuPortalController : ControllerBase
                 [])));
         }
 
+        // Uses the raw plaintext FooterKey (before encryption) to fetch & parse the online academic progress report
         var (success, pdfBytes, error) = await _huPortal.DownloadAcademicPlanPdfAsync(req.StudentNumber, req.FooterKey, ct);
         if (!success || pdfBytes is null)
         {
@@ -149,23 +153,49 @@ public class HuPortalController : ControllerBase
                 Source: "hu_portal",
                 FromCache: false,
                 Plan: null,
-                Message: error ?? "Failed to fetch academic plan PDF from HU portal.",
-                MessageAr: "تعذر جلب ملف الخطة الدراسية من بوابة الجامعة الهاشمية."));
+                Message: (error ?? "Failed to fetch academic plan PDF from HU portal.") + " Please upload your study plan PDF or image manually.",
+                MessageAr: "تعذر جلب ملف الخطة الدراسية من بوابة الجامعة الهاشمية. يرجى رفع ملف الخطة الدراسية (PDF أو صورة) يدوياً.",
+                OfferManualUpload: true));
         }
 
         var piiContext = new PiiRedactionContext(
             StudentName: User.FindFirstValue(ClaimTypes.Name),
             UniversityNumber: req.StudentNumber);
 
-        var parsedPlan = _planParser.ParsePdf(pdfBytes, piiContext);
+        var catalogCodes = await _planWorkflow.GetActiveCatalogCodesAsync(ct);
+        var activeCatalog = catalogCodes.Count > 0 ? catalogCodes : null;
+        var parsedPlan = _planParser.ParsePdf(pdfBytes, piiContext, activeCatalog);
+
+        if (parsedPlan.Courses.Count == 0)
+        {
+            return Ok(new HuSyncPlanResponseDto(
+                Success: false,
+                Source: "hu_portal",
+                FromCache: false,
+                Plan: parsedPlan,
+                Message: "No readable courses appeared in your online academic progress report. Please upload your study plan PDF or image manually.",
+                MessageAr: "لم تظهر مواد مقروءة في تقرير التقدم الأكاديمي الإلكتروني. يرجى رفع ملف الخطة الدراسية (PDF أو صورة) يدوياً.",
+                OfferManualUpload: true));
+        }
+
+        if (User.TryGetUserId(out var userId))
+        {
+            var saved = await _planWorkflow.SaveParsedPlanAsync(
+                userId,
+                parsedPlan,
+                $"hu-{req.StudentNumber.Trim()}-plan.pdf",
+                ct);
+            parsedPlan = parsedPlan with { PlanId = saved.PlanId };
+        }
 
         return Ok(new HuSyncPlanResponseDto(
             Success: true,
             Source: "hu_portal",
             FromCache: false,
             Plan: parsedPlan,
-            Message: "Academic plan fetched from HU portal and parsed. Please review and confirm.",
-            MessageAr: "تم جلب الخطة الدراسية من بوابة الجامعة وتحليلها بنجاح. يرجى المراجعة والتأكيد."));
+            Message: "Academic plan fetched online from HU portal and parsed. Please review and confirm.",
+            MessageAr: "تم جلب الخطة الدراسية إلكترونياً من بوابة الجامعة وتحليلها بنجاح. يرجى المراجعة والتأكيد.",
+            OfferManualUpload: false));
     }
 
     /// <summary>

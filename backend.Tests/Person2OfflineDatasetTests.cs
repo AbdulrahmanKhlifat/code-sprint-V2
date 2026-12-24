@@ -1,4 +1,5 @@
 using backend.Business;
+using backend.DTOs;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 using Xunit.Abstractions;
@@ -263,5 +264,78 @@ public class Person2OfflineDatasetTests
         Assert.InRange(cropped.Height, (int)(orig.Height * 0.82), (int)(orig.Height * 0.85));
 
         _out.WriteLine($"{fileName}: {orig.Width}x{orig.Height} -> cropped {cropped.Width}x{cropped.Height} (top 16% PII header removed)");
+    }
+
+    [Fact]
+    public async Task HuStudentAuth_VerifyRegistration_UsesPlaintextFooterBeforeEncryption_AndParsesOnlinePlan()
+    {
+        const string rawFooter = "HU-RAW-FOOTER-KEY-2026";
+        var realPdfBytes = File.ReadAllBytes(Path.Combine(_repoRoot, "data", "report-sample", "plan-report.pdf"));
+        var stubPortal = new StubHuPortalService(rawFooter, (true, realPdfBytes, null));
+        var auth = new HuStudentAuthService(stubPortal, new PlanParserService(new PiiRedactorService()));
+
+        var (startStatus, _) = await auth.StartRegistrationAsync(new HuRegisterStartRequestDto("2232856", "0790000000", "Pass123!", "Test Student"));
+        Assert.Equal(200, startStatus);
+
+        var (verifyStatus, res) = await auth.VerifyRegistrationAsync(new HuRegisterVerifyRequestDto("2232856", "123456"));
+        Assert.Equal(201, verifyStatus);
+        Assert.True(res.Success);
+        Assert.Equal(rawFooter, stubPortal.LastFooterUsedForPdf);
+        Assert.True(res.HasCachedPlan);
+        Assert.False(res.OfferManualUpload);
+        Assert.NotNull(res.InitialPlan);
+        Assert.True(res.InitialPlan!.Courses.Count >= 30);
+    }
+
+    [Fact]
+    public async Task HuStudentAuth_VerifyRegistration_WhenOnlinePlanUnavailable_OffersManualUpload()
+    {
+        const string rawFooter = "HU-RAW-FOOTER-KEY-2026";
+        var stubPortal = new StubHuPortalService(rawFooter, (false, null, "HU report server unavailable"));
+        var auth = new HuStudentAuthService(stubPortal, new PlanParserService(new PiiRedactorService()));
+
+        await auth.StartRegistrationAsync(new HuRegisterStartRequestDto("2232857", "0790000001", "Pass123!", "Fallback Student"));
+        var (verifyStatus, res) = await auth.VerifyRegistrationAsync(new HuRegisterVerifyRequestDto("2232857", "654321"));
+
+        Assert.Equal(201, verifyStatus);
+        Assert.True(res.Success);
+        Assert.Equal(rawFooter, stubPortal.LastFooterUsedForPdf);
+        Assert.False(res.HasCachedPlan);
+        Assert.True(res.OfferManualUpload);
+        Assert.Null(res.InitialPlan);
+    }
+
+    private sealed class StubHuPortalService : IHuPortalService
+    {
+        private readonly string _footerToReturn;
+        private readonly (bool Success, byte[]? PdfBytes, string? ErrorMessage) _pdfResult;
+
+        public string? LastFooterUsedForPdf { get; private set; }
+
+        public StubHuPortalService(string footerToReturn, (bool Success, byte[]? PdfBytes, string? ErrorMessage) pdfResult)
+        {
+            _footerToReturn = footerToReturn;
+            _pdfResult = pdfResult;
+        }
+
+        public Task<HuOtpResponseDto> RequestOtpAsync(string studentNumber, string mobile, CancellationToken ct = default) =>
+            Task.FromResult(new HuOtpResponseDto(true, "OTP sent", "تم إرسال الرمز"));
+
+        public Task<HuVerifyOtpResponseDto> VerifyOtpAsync(string studentNumber, string otp, CancellationToken ct = default) =>
+            Task.FromResult(new HuVerifyOtpResponseDto(true, _footerToReturn, "OK", "تم"));
+
+        public Task<HuAvailableCoursesResponseDto> GetAvailableCoursesAsync(string studentNumber, string footerKey, CancellationToken ct = default) =>
+            Task.FromResult(new HuAvailableCoursesResponseDto(true, null, null));
+
+        public Task<(bool Success, byte[]? PdfBytes, string? ErrorMessage)> DownloadAcademicPlanPdfAsync(
+            string studentNumber,
+            string footerKey,
+            CancellationToken ct = default)
+        {
+            LastFooterUsedForPdf = footerKey;
+            return Task.FromResult(_pdfResult);
+        }
+
+        public string NormalizeReportUrlForEnglish(string rawAcademicPlanLink) => rawAcademicPlanLink;
     }
 }

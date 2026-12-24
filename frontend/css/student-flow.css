@@ -591,6 +591,180 @@ html[dir='rtl'] .sf-table th {
   color: #ffffff;
 }
 
+.edit-row-btn {
+  padding: 4px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--sf-divider);
+  background-color: var(--sf-surface-subtle);
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.edit-row-btn:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+  background-color: var(--sf-surface);
+}
+
+.inline-edit-input,
+.inline-edit-select {
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--sf-amber-border, #f59e0b);
+  background-color: var(--sf-surface);
+  color: inherit;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.inline-edit-input:focus,
+.inline-edit-select:focus {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+  border-color: var(--primary);
+}
+
+.inline-edit-input.code-input {
+  width: 118px;
+}
+
+.inline-edit-select.grade-select {
+  min-width: 74px;
+}
+
+.inline-edit-select.credits-select {
+  min-width: 60px;
+}
+
+.review-reason-hint {
+  margin-top: 4px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--sf-amber-text, #b45309);
+}
+
+/* HU Online Academic Progress Sync Card & Manual Upload Fallback */
+.hu-sync-card {
+  margin-bottom: 18px;
+}
+
+.hu-sync-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.hu-sync-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.hu-sync-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 180px;
+  flex: 1 1 180px;
+}
+
+.hu-sync-field-wide {
+  flex: 2 1 280px;
+}
+
+.hu-sync-field label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.hu-sync-input {
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--sf-divider);
+  background-color: var(--sf-surface-subtle);
+  color: var(--text-title);
+  font-family: inherit;
+  font-size: 13.5px;
+}
+
+.hu-sync-input:focus {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+  border-color: var(--primary);
+}
+
+.hu-sync-action {
+  display: flex;
+  align-items: flex-end;
+}
+
+.hu-sync-status {
+  margin: 10px 0 0;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.hu-sync-status.ok {
+  color: var(--sf-green-text);
+}
+
+.hu-sync-status.error {
+  color: var(--sf-amber-text, #b45309);
+}
+
+.fallback-upload-banner {
+  margin-bottom: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  background-color: var(--sf-amber-bg);
+  border: 1px solid var(--sf-amber-border);
+}
+
+.fallback-upload-content {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 680px;
+}
+
+.fallback-upload-content strong {
+  color: var(--sf-amber-text);
+  font-size: 14.5px;
+}
+
+.fallback-upload-content p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-body);
+}
+
+.file-bar.upload-highlight {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.14);
+}
+
+.review-actions-col {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  align-items: flex-start;
+}
+
 /* GPA Check Card */
 .gpa-tiles {
   display: grid;

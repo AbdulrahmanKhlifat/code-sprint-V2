@@ -285,10 +285,37 @@ public partial class AiAdvisorService : IAiAdvisorService
                 }
             };
 
-            var url = $"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={apiKey}";
-            using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
-            using var resp = await _httpClient.PostAsync(url, content, ct);
-            if (!resp.IsSuccessStatusCode) return null;
+            var envModel = Environment.GetEnvironmentVariable("GEMINI_MODEL");
+            var candidateModels = new[]
+                {
+                    envModel,
+                    "gemini-3-flash-preview",
+                    "gemini-3.5-flash-lite",
+                    "gemini-3.1-flash-lite-preview"
+                }
+                .Where(m => !string.IsNullOrWhiteSpace(m))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+
+            var payloadJson = JsonSerializer.Serialize(payload);
+            HttpResponseMessage? okResp = null;
+            foreach (var model in candidateModels)
+            {
+                var url = $"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={apiKey}";
+                using var content = new StringContent(payloadJson, Encoding.UTF8, "application/json");
+                var attempt = await _httpClient.PostAsync(url, content, ct);
+                if (attempt.IsSuccessStatusCode)
+                {
+                    okResp = attempt;
+                    break;
+                }
+                var status = (int)attempt.StatusCode;
+                attempt.Dispose();
+                if (status is not (404 or 429 or 503)) break;
+            }
+
+            if (okResp is null) return null;
+            using var resp = okResp;
 
             var body = await resp.Content.ReadAsStringAsync(ct);
             using var doc = JsonDocument.Parse(body);
