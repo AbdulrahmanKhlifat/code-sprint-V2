@@ -27,6 +27,9 @@ builder.Services.AddDbContext<AppDbContext>(options =>
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<StudentResourceService>();
 builder.Services.AddScoped<CsvLoaderService>();
+builder.Services.AddScoped(sp => new RulesEngineService(
+    sp.GetRequiredService<AppDbContext>(),
+    sp.GetRequiredService<IWebHostEnvironment>()));
 
 builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)

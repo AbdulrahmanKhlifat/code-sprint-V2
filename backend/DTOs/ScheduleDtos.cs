@@ -50,4 +50,5 @@ public record RuleViolationDto(
 public record ValidateScheduleResponse(
     bool IsValid,
     int TotalCredits,
-    IReadOnlyList<RuleViolationDto> Violations);
+    IReadOnlyList<RuleViolationDto> Violations,
+    IReadOnlyList<string>? ConditionalNotes = null);
