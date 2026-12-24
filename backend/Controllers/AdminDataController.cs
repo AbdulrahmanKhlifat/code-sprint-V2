@@ -2,6 +2,7 @@ using backend.Data;
 using backend.DTOs;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace backend.Controllers;
 
@@ -20,6 +21,7 @@ public class AdminDataController : ControllerBase
 
     [HttpPost("upload/catalog")]
     [Authorize(Roles = "admin")]
+    [EnableRateLimiting("upload")]
     [RequestSizeLimit(10_000_000)]
     public async Task<IActionResult> UploadCatalog(IFormFile? file, [FromForm] string? termCode = null)
     {
@@ -47,6 +49,7 @@ public class AdminDataController : ControllerBase
 
     [HttpPost("upload/timetable")]
     [Authorize(Roles = "admin")]
+    [EnableRateLimiting("upload")]
     [RequestSizeLimit(10_000_000)]
     public async Task<IActionResult> UploadTimetable(IFormFile? file, [FromForm] string? termCode = null)
     {

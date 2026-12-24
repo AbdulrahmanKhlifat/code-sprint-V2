@@ -52,3 +52,58 @@ public record ValidateScheduleResponse(
     int TotalCredits,
     IReadOnlyList<RuleViolationDto> Violations,
     IReadOnlyList<string>? ConditionalNotes = null);
+
+public record ScheduleConstraintDto(
+    string Key,
+    string Value,
+    string Label,
+    string LabelAr);
+
+public record UnderstoodRequestDto(
+    string DetectedLanguage,
+    int? TargetCredits,
+    IReadOnlyList<ScheduleConstraintDto> Conditions,
+    IReadOnlyList<ScheduleConstraintDto> Preferences,
+    bool IgnoredInjectionAttempt);
+
+public record GenerateScheduleRequest(
+    string? Prompt = null,
+    string? Language = null,
+    int? TargetCredits = null,
+    IReadOnlyList<ScheduleConstraintDto>? Conditions = null,
+    IReadOnlyList<ScheduleConstraintDto>? Preferences = null,
+    bool AdvisorApproval = false,
+    bool AcceptPartialHours = false);
+
+public record PartialHoursProposalDto(
+    int RequestedCredits,
+    int AvailableCredits,
+    bool RequiresConsent,
+    string Reason,
+    string ReasonAr);
+
+public record GeneratedScheduleOptionDto(
+    Guid ScheduleId,
+    int Rank,
+    int TotalCredits,
+    int HardCourseCount,
+    bool AllPreferencesMet,
+    IReadOnlyList<string> UnmetPreferences,
+    IReadOnlyList<ScheduleSectionDto> Sections,
+    IReadOnlyList<string> RuleChecksPassed,
+    string Explanation,
+    string ExplanationAr,
+    IReadOnlyList<GuideCitationDto> Citations);
+
+public record GenerateScheduleResponse(
+    Guid RequestId,
+    bool Refused,
+    string? RefusalCode,
+    string? RefusalReason,
+    string? RefusalReasonAr,
+    UnderstoodRequestDto Understood,
+    PartialHoursProposalDto? PartialHoursProposal,
+    string? ConflictExplanation,
+    string? ConflictExplanationAr,
+    IReadOnlyList<GeneratedScheduleOptionDto> Schedules,
+    IReadOnlyList<GuideCitationDto> Citations);
