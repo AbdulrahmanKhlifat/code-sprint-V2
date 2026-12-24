@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
+using Npgsql;
 
 DotNetEnv.Env.Load();
 if (File.Exists("backend.env"))
@@ -27,8 +28,20 @@ if (jwtSecret.Length < 32)
     throw new InvalidOperationException("JWT_SECRET must be at least 32 characters long.");
 }
 
+var npgsqlBuilder = new NpgsqlConnectionStringBuilder(connectionString);
+if (npgsqlBuilder.Timeout == 15) npgsqlBuilder.Timeout = 30;
+if (npgsqlBuilder.CommandTimeout == 30) npgsqlBuilder.CommandTimeout = 30;
+if (npgsqlBuilder.KeepAlive == 0) npgsqlBuilder.KeepAlive = 30;
+if (npgsqlBuilder.MaxPoolSize == 100) npgsqlBuilder.MaxPoolSize = 15;
+npgsqlBuilder.ConnectionIdleLifetime = 60;
+npgsqlBuilder.NoResetOnClose = true;
+
 builder.Services.AddDbContext<AppDbContext>(options =>
-    options.UseNpgsql(connectionString));
+    options.UseNpgsql(npgsqlBuilder.ConnectionString, npgsql =>
+    {
+        npgsql.EnableRetryOnFailure(maxRetryCount: 3, maxRetryDelay: TimeSpan.FromSeconds(3), errorCodesToAdd: null);
+        npgsql.CommandTimeout(30);
+    }));
 
 builder.Services.AddSingleton<InputGuardService>();
 builder.Services.AddScoped<AuthService>();

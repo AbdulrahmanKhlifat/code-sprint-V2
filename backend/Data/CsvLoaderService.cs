@@ -186,44 +186,49 @@ public class CsvLoaderService
                 "ملف دليل المواد لا يحتوي على أي مواد صالحة.")));
         }
 
-        await using var tx = await _db.Database.BeginTransactionAsync();
-
-        var existingCourses = await _db.Courses.Where(c => c.TermCode == termCode).ToListAsync();
-        if (existingCourses.Count > 0)
+        DatasetMetadata metadata = null!;
+        var strategy = _db.Database.CreateExecutionStrategy();
+        await strategy.ExecuteAsync(async () =>
         {
-            _db.Courses.RemoveRange(existingCourses);
-        }
+            await using var tx = await _db.Database.BeginTransactionAsync();
 
-        var oldMetadata = await _db.DatasetMetadata
-            .Where(m => m.DatasetType == "catalog" && m.IsActive)
-            .ToListAsync();
-        foreach (var meta in oldMetadata)
-        {
-            meta.IsActive = false;
-        }
+            var existingCourses = await _db.Courses.Where(c => c.TermCode == termCode).ToListAsync();
+            if (existingCourses.Count > 0)
+            {
+                _db.Courses.RemoveRange(existingCourses);
+            }
 
-        var metadata = new DatasetMetadata
-        {
-            DatasetType = "catalog",
-            TermCode = termCode,
-            FileName = Path.GetFileName(fileName),
-            RecordCount = courses.Count,
-            IsActive = true,
-            UploadedAt = DateTime.UtcNow
-        };
+            var oldMetadata = await _db.DatasetMetadata
+                .Where(m => m.DatasetType == "catalog" && m.IsActive)
+                .ToListAsync();
+            foreach (var meta in oldMetadata)
+            {
+                meta.IsActive = false;
+            }
 
-        _db.Courses.AddRange(courses);
-        _db.DatasetMetadata.Add(metadata);
+            metadata = new DatasetMetadata
+            {
+                DatasetType = "catalog",
+                TermCode = termCode,
+                FileName = Path.GetFileName(fileName),
+                RecordCount = courses.Count,
+                IsActive = true,
+                UploadedAt = DateTime.UtcNow
+            };
 
-        // If timetable sections already exist for this term, re-link MatchedCatalogCode (including same-name aliases)
-        var existingSections = await _db.Sections.Where(s => s.TermCode == termCode).ToListAsync();
-        if (existingSections.Count > 0)
-        {
-            LinkSectionsToCatalog(existingSections, courses);
-        }
+            _db.Courses.AddRange(courses);
+            _db.DatasetMetadata.Add(metadata);
 
-        await _db.SaveChangesAsync();
-        await tx.CommitAsync();
+            // If timetable sections already exist for this term, re-link MatchedCatalogCode (including same-name aliases)
+            var existingSections = await _db.Sections.Where(s => s.TermCode == termCode).ToListAsync();
+            if (existingSections.Count > 0)
+            {
+                LinkSectionsToCatalog(existingSections, courses);
+            }
+
+            await _db.SaveChangesAsync();
+            await tx.CommitAsync();
+        });
 
         return (new CatalogUploadResponse(metadata.Id, termCode, courses.Count, warnings), null);
     }
@@ -447,49 +452,55 @@ public class CsvLoaderService
 
         var activeTermCode = detectedTerm ?? fallbackTerm;
 
-        await using var tx = await _db.Database.BeginTransactionAsync();
-
-        var catalogCourses = await _db.Courses
-            .AsNoTracking()
-            .Where(c => c.TermCode == activeTermCode)
-            .ToListAsync();
-
-        var aliasMappings = LinkSectionsToCatalog(sections, catalogCourses);
-
-        var existingSections = await _db.Sections.Where(s => s.TermCode == activeTermCode).ToListAsync();
-        if (existingSections.Count > 0)
-        {
-            _db.Sections.RemoveRange(existingSections);
-        }
-
-        var oldMetadata = await _db.DatasetMetadata
-            .Where(m => m.DatasetType == "timetable" && m.IsActive)
-            .ToListAsync();
-        foreach (var meta in oldMetadata)
-        {
-            meta.IsActive = false;
-        }
-
+        DatasetMetadata metadata = null!;
+        List<AliasMappingDto> aliasMappings = new();
         var timelessCount = sections.Count(s => s.IsTimeless);
         var hasSeatCounts = hasSeatsCol && anySeatValue;
 
-        var metadata = new DatasetMetadata
+        var strategy = _db.Database.CreateExecutionStrategy();
+        await strategy.ExecuteAsync(async () =>
         {
-            DatasetType = "timetable",
-            TermCode = activeTermCode,
-            FileName = Path.GetFileName(fileName),
-            RecordCount = sections.Count,
-            TimelessCount = timelessCount,
-            HasSeats = hasSeatCounts,
-            IsActive = true,
-            UploadedAt = DateTime.UtcNow
-        };
+            await using var tx = await _db.Database.BeginTransactionAsync();
 
-        _db.Sections.AddRange(sections);
-        _db.DatasetMetadata.Add(metadata);
+            var catalogCourses = await _db.Courses
+                .AsNoTracking()
+                .Where(c => c.TermCode == activeTermCode)
+                .ToListAsync();
 
-        await _db.SaveChangesAsync();
-        await tx.CommitAsync();
+            aliasMappings = LinkSectionsToCatalog(sections, catalogCourses);
+
+            var existingSections = await _db.Sections.Where(s => s.TermCode == activeTermCode).ToListAsync();
+            if (existingSections.Count > 0)
+            {
+                _db.Sections.RemoveRange(existingSections);
+            }
+
+            var oldMetadata = await _db.DatasetMetadata
+                .Where(m => m.DatasetType == "timetable" && m.IsActive)
+                .ToListAsync();
+            foreach (var meta in oldMetadata)
+            {
+                meta.IsActive = false;
+            }
+
+            metadata = new DatasetMetadata
+            {
+                DatasetType = "timetable",
+                TermCode = activeTermCode,
+                FileName = Path.GetFileName(fileName),
+                RecordCount = sections.Count,
+                TimelessCount = timelessCount,
+                HasSeats = hasSeatCounts,
+                IsActive = true,
+                UploadedAt = DateTime.UtcNow
+            };
+
+            _db.Sections.AddRange(sections);
+            _db.DatasetMetadata.Add(metadata);
+
+            await _db.SaveChangesAsync();
+            await tx.CommitAsync();
+        });
 
         return (new TimetableUploadResponse(
             metadata.Id,
