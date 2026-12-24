@@ -764,14 +764,29 @@ public partial class PlanParserService : IPlanParserService
                     MessageAr: reviewQAr));
             }
 
-            var matchedCatalog = catalogCodes is null || catalogCodes.Contains(canonicalCode)
-                ? canonicalCode
-                : null;
+            var isInCatalog = catalogCodes is null || catalogCodes.Contains(canonicalCode);
+            string? matchedCatalog = isInCatalog ? canonicalCode : null;
+
+            if (!hadOZero && !isInCatalog)
+            {
+                needsReview = true;
+                confidence = Math.Min(confidence, 0.40);
+                var unknownMsg = $"Course code '{latest.RawCode}' was not found in the active catalog. Please verify or map it before confirming.";
+                var unknownMsgAr = $"رمز المادة '{latest.RawCode}' غير موجود في دليل المواد المحمّل. يرجى مراجعته أو مطابقته قبل التأكيد.";
+                reviewQ = reviewQ is null ? unknownMsg : $"{reviewQ} {unknownMsg}";
+                reviewQAr = reviewQAr is null ? unknownMsgAr : $"{reviewQAr} {unknownMsgAr}";
+                questions.Add(new PlanReviewQuestionDto(
+                    QuestionId: $"q-unknown-{questions.Count + 1}",
+                    Type: "UNKNOWN_COURSE",
+                    CourseRowId: rowId,
+                    Message: unknownMsg,
+                    MessageAr: unknownMsgAr));
+            }
 
             output.Add(new ParsedCourseDto(
                 Id: rowId,
                 RawCode: latest.RawCode,
-                MatchedCatalogCode: matchedCatalog ?? canonicalCode,
+                MatchedCatalogCode: matchedCatalog,
                 CourseName: latest.CourseName,
                 Credits: latest.Credits,
                 Grade: latest.Grade,

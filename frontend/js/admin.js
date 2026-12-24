@@ -371,6 +371,14 @@ function parseTimetablePreview(csvText) {
 // ---- Upload Handlers (J1: Catalog & Timetable) ----
 async function uploadDataset(kind, file) {
   if (!file) return;
+  if (!checkAdminSession()) {
+    showToast(
+      currentLang === 'ar'
+        ? 'يلزم تسجيل الدخول بحساب مسؤول (admin@northfield.edu) لرفع الملفات.'
+        : 'Please sign in as Admin (admin@northfield.edu) before uploading CSV files.'
+    );
+    return;
+  }
   if (!file.name.toLowerCase().endsWith('.csv')) {
     showValidationError('INVALID_FILE_TYPE', 'Only .csv files are accepted for course catalogs and timetables.');
     return;
@@ -428,7 +436,17 @@ async function uploadDataset(kind, file) {
   } catch (err) {
     badge.className = 'badge badge-error';
     badge.textContent = 'Rejected';
-    showValidationError(err.code || 'UPLOAD_REJECTED', err.message || 'File validation failed.');
+    if (err.status === 401 || err.status === 403) {
+      showValidationError(
+        err.status === 403 ? 'ADMIN_ROLE_REQUIRED (HTTP 403)' : 'SIGN_IN_REQUIRED (HTTP 401)',
+        currentLang === 'ar'
+          ? 'رفع ملفات دليل المواد والجدول متاح لحساب المسؤول (Admin) فقط. يرجى تسجيل الدخول بحساب المسؤول (admin@northfield.edu).'
+          : 'Uploading catalogs and timetables requires an Admin account (e.g. admin@northfield.edu). Click "Sign In as Admin" above to switch accounts.'
+      );
+      checkAdminSession();
+    } else {
+      showValidationError(err.code || 'UPLOAD_REJECTED', err.message || 'File validation failed.');
+    }
     showToast(err.message || 'CSV upload rejected.');
   } finally {
     btn.disabled = false;
@@ -518,7 +536,42 @@ refreshAuditBtn.addEventListener('click', async () => {
   showToast(currentLang === 'ar' ? 'تم تحديث سجل الخصوصية.' : 'S4 Privacy Audit log refreshed.');
 });
 
+function checkAdminSession() {
+  const banner = document.getElementById('adminAuthBanner');
+  const titleEl = document.getElementById('adminAuthBannerTitle');
+  const descEl = document.getElementById('adminAuthBannerDesc');
+  const switchBtn = document.getElementById('switchToAdminBtn');
+  if (!banner) return true;
+
+  const user = ApiClient.getCurrentUser();
+  const role = (user?.role || '').toLowerCase();
+  const isAdmin = Boolean(ApiClient.getToken()) && role === 'admin';
+
+  if (isAdmin) {
+    banner.classList.add('hidden');
+    return true;
+  }
+
+  banner.classList.remove('hidden');
+  if (currentLang === 'ar') {
+    titleEl.textContent = role ? `الحساب الحالي (${role}) لا يملك صلاحية المسؤول` : 'يلزم تسجيل الدخول بحساب مسؤول';
+    descEl.textContent = 'رفع ملفات دليل المواد والجدول متاح فقط لحساب المسؤول (admin@northfield.edu). تم منع الرفع من الخادم (403 Forbidden) حمايةً للصلاحيات.';
+    switchBtn.textContent = 'تسجيل الدخول كمسؤول';
+  } else {
+    titleEl.textContent = role ? `Signed in as "${role}" — Admin Role Required` : 'Admin Sign-In Required';
+    descEl.textContent = 'Uploading catalogs and timetables requires an Admin account (admin@northfield.edu). Non-admin uploads are strictly blocked by the server (403 Forbidden).';
+    switchBtn.textContent = 'Sign In as Admin';
+  }
+
+  switchBtn.onclick = () => {
+    ApiClient.clearAuth();
+    window.location.href = 'index.html';
+  };
+  return false;
+}
+
 // Initial render
+checkAdminSession();
 renderTable();
 renderAuditRows(FALLBACK_AUDIT_ENTRIES);
 loadActiveDatasets();

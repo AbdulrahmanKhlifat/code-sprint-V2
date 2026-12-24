@@ -72,9 +72,21 @@ public class PlanWorkflowService : IPlanWorkflowService
                 "يُسمح فقط برفع ملفات الخطة الدراسية بصيغة PDF أو PNG أو JPG.")));
         }
 
-        // Load active catalog codes so the parser can validate matches
-        var catalogCodes = (await _db.Courses
+        // Load active catalog codes so the parser strictly validates every course code against the loaded catalog
+        var activeTerm = await _db.DatasetMetadata
             .AsNoTracking()
+            .Where(m => m.IsActive)
+            .OrderByDescending(m => m.UploadedAt)
+            .Select(m => m.TermCode)
+            .FirstOrDefaultAsync(ct);
+
+        var catalogQuery = _db.Courses.AsNoTracking();
+        if (!string.IsNullOrWhiteSpace(activeTerm))
+        {
+            catalogQuery = catalogQuery.Where(c => c.TermCode == activeTerm);
+        }
+
+        var catalogCodes = (await catalogQuery
             .Select(c => c.Code)
             .ToListAsync(ct))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -175,7 +187,7 @@ public class PlanWorkflowService : IPlanWorkflowService
                 "لا تملك صلاحية تأكيد خطة طالب آخر.")));
         }
 
-        // Apply student resolutions for course rows
+        // Apply student resolutions for course rows & re-classify grade symbols strictly
         if (request.Courses is not null)
         {
             var updatesById = request.Courses.ToDictionary(u => u.Id);
@@ -183,21 +195,93 @@ public class PlanWorkflowService : IPlanWorkflowService
             {
                 if (updatesById.TryGetValue(course.Id, out var upd))
                 {
-                    course.MatchedCatalogCode = upd.MatchedCatalogCode?.Trim();
-                    course.Grade = upd.Grade?.Trim();
-                    course.Status = string.IsNullOrWhiteSpace(upd.Status) ? course.Status : upd.Status.Trim().ToLowerInvariant();
-                    course.NeedsReview = false;
-                    course.ReviewQuestion = null;
-                    course.ReviewQuestionAr = null;
+                    course.MatchedCatalogCode = string.IsNullOrWhiteSpace(upd.MatchedCatalogCode)
+                        ? null
+                        : upd.MatchedCatalogCode.Trim();
+                    course.Grade = string.IsNullOrWhiteSpace(upd.Grade) ? null : upd.Grade.Trim();
+
+                    if (!string.IsNullOrWhiteSpace(course.Grade))
+                    {
+                        var (canonicalGrade, derivedStatus) = ArabicTextNormalizer.ParseGradeAndStatus(course.Grade);
+                        if (canonicalGrade is not null)
+                        {
+                            course.Grade = canonicalGrade;
+                            course.Status = derivedStatus;
+                        }
+                        else
+                        {
+                            course.Status = "unreadable";
+                        }
+                    }
+                    else
+                    {
+                        course.Status = string.IsNullOrWhiteSpace(upd.Status)
+                            ? "unreadable"
+                            : upd.Status.Trim().ToLowerInvariant();
+                    }
+
+                    course.NeedsReview = course.Status == "unreadable" || string.IsNullOrWhiteSpace(course.MatchedCatalogCode);
+                    if (!course.NeedsReview)
+                    {
+                        course.ReviewQuestion = null;
+                        course.ReviewQuestionAr = null;
+                    }
                 }
             }
         }
 
-        // J2 Gate: reject confirmation if any course is still unreadable or unmatched
+        // Load active catalog codes when present to block confirming unknown course codes
+        var activeTerm = await _db.DatasetMetadata
+            .AsNoTracking()
+            .Where(m => m.IsActive)
+            .OrderByDescending(m => m.UploadedAt)
+            .Select(m => m.TermCode)
+            .FirstOrDefaultAsync(ct);
+
+        var catalogQuery = _db.Courses.AsNoTracking();
+        if (!string.IsNullOrWhiteSpace(activeTerm))
+            catalogQuery = catalogQuery.Where(c => c.TermCode == activeTerm);
+        var catalogCodes = (await catalogQuery.Select(c => c.Code).ToListAsync(ct))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        // Determine which plan questions the student explicitly acknowledged/resolved in this request
+        var resolvedQuestionIds = (request.ResolvedQuestionIds ?? Array.Empty<string>())
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var acknowledgedUnknownRowIds = new HashSet<Guid>();
+        if (!string.IsNullOrWhiteSpace(plan.QuestionsJson) && resolvedQuestionIds.Count > 0)
+        {
+            try
+            {
+                var existingQuestions = JsonSerializer.Deserialize<List<PlanQuestionDto>>(plan.QuestionsJson) ?? new();
+                foreach (var q in existingQuestions)
+                {
+                    if (q.CourseRowId.HasValue &&
+                        q.Type == "UNKNOWN_COURSE" &&
+                        resolvedQuestionIds.Contains(q.QuestionId))
+                    {
+                        acknowledgedUnknownRowIds.Add(q.CourseRowId.Value);
+                    }
+                }
+            }
+            catch
+            {
+                // Ignore malformed historical JSON; strict checks still apply below
+            }
+        }
+
+        // J2 Gate: reject confirmation if any course is still unreadable, has unknown grade,
+        // or has an unmatched catalog code that was NOT explicitly acknowledged by the student
         var unresolved = plan.Courses
-            .Where(c => string.Equals(c.Status, "unreadable", StringComparison.OrdinalIgnoreCase) ||
-                        string.IsNullOrWhiteSpace(c.MatchedCatalogCode))
-            .Select(c => $"Course '{c.RawCode}' still has status '{c.Status}' or no matched catalog code.")
+            .Where(c =>
+                string.Equals(c.Status, "unreadable", StringComparison.OrdinalIgnoreCase) ||
+                string.IsNullOrWhiteSpace(c.MatchedCatalogCode) && !acknowledgedUnknownRowIds.Contains(c.Id) ||
+                (!string.IsNullOrWhiteSpace(c.MatchedCatalogCode) &&
+                 catalogCodes.Count > 0 &&
+                 !catalogCodes.Contains(c.MatchedCatalogCode.Trim()) &&
+                 !acknowledgedUnknownRowIds.Contains(c.Id)))
+            .Select(c => $"Course '{c.RawCode}' still has status '{c.Status}' or an unmatched catalog code.")
             .ToList();
 
         if (unresolved.Count > 0)

@@ -19,21 +19,24 @@ public class RulesEngineService
         ["A"] = 4.0m, ["A+"] = 4.0m, ["A-"] = 3.7m,
         ["B+"] = 3.3m, ["B"] = 3.0m, ["B-"] = 2.7m,
         ["C+"] = 2.3m, ["C"] = 2.0m, ["C-"] = 1.7m,
-        ["D+"] = 1.3m, ["D"] = 1.0m,
-        ["F"] = 0.0m,
+        ["D+"] = 1.3m, ["D"] = 1.0m, ["D-"] = 0.7m,
+        ["F"] = 0.0m, ["E"] = 0.0m, ["Z"] = 0.0m,
         // Arabic letter grade mappings (report-sample/)
         ["أ"] = 4.0m, ["أ+"] = 4.0m, ["أ-"] = 3.7m,
         ["ا"] = 4.0m, ["ا+"] = 4.0m, ["ا-"] = 3.7m,
         ["ب+"] = 3.3m, ["ب"] = 3.0m, ["ب-"] = 2.7m,
         ["ج+"] = 2.3m, ["ج"] = 2.0m, ["ج-"] = 1.7m,
-        ["د+"] = 1.3m, ["د"] = 1.0m,
+        ["د+"] = 1.3m, ["د"] = 1.0m, ["د-"] = 0.7m,
         ["هـ"] = 0.0m, ["ه"] = 0.0m, ["و"] = 0.0m, ["ر"] = 0.0m
     };
 
     private static readonly HashSet<string> NonPassingGrades = new(StringComparer.OrdinalIgnoreCase)
     {
-        "F", "W", "I", "هـ", "ه", "و", "ر", "راسب", "منسحب", "غير مكتمل"
+        "F", "E", "Z", "U", "NC", "NP", "W", "WF", "I", "INC", "IP", "IN_PROGRESS",
+        "هـ", "ه", "و", "ر", "راسب", "منسحب", "غير مكتمل", "تدرس"
     };
+
+    public const string FieldTrainingCode = "7704041122";
 
     private readonly AppDbContext? _db;
     private readonly Dictionary<int, (int Page, string VerbatimQuote)> _articleQuotes;
@@ -315,10 +318,28 @@ public class RulesEngineService
             }
         }
 
+        // --- Field Training Exclusivity Rule: MUST be taken alone (0 other courses) ---
+        var uniqueCourseItems = resolvedItems
+            .GroupBy(i => i.CanonicalCode, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.First())
+            .ToList();
+
+        var fieldTrainingItem = uniqueCourseItems
+            .FirstOrDefault(i => IsFieldTraining(i.CanonicalCode, i.CatalogCourse?.Name ?? i.Section.CourseName));
+        var isSoloFieldTraining = fieldTrainingItem.Section is not null && uniqueCourseItems.Count == 1;
+
+        if (fieldTrainingItem.Section is not null && uniqueCourseItems.Count > 1)
+        {
+            violations.Add(CreateViolation(
+                "FIELD_TRAINING_EXCLUSIVE", 17,
+                $"Field Training ({fieldTrainingItem.CanonicalCode}) cannot be scheduled alongside any other course in the same semester.",
+                $"التدريب الميداني ({fieldTrainingItem.CanonicalCode}) لا يمكن تسجيله مع أي مادة أخرى في نفس الفصل."));
+        }
+
         // --- R4: Credit load limits (Articles 3, 4, 5) ---
         var totalCredits = resolvedItems.Sum(i => i.CatalogCourse?.Credits ?? i.Section.Credits ?? 0);
 
-        if (totalCredits < 12 && !isGraduatingTerm)
+        if (totalCredits < 12 && !isGraduatingTerm && !isSoloFieldTraining)
         {
             violations.Add(CreateViolation(
                 "R4", 3,
@@ -387,6 +408,23 @@ public class RulesEngineService
             ConditionalNotes: conditionalNotes);
     }
 
+    public static bool IsFieldTraining(string? courseCode, string? courseName)
+    {
+        if (!string.IsNullOrWhiteSpace(courseCode) &&
+            string.Equals(courseCode.Trim(), FieldTrainingCode, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (string.IsNullOrWhiteSpace(courseName))
+            return false;
+
+        var norm = CsvLoaderService.NormalizeCourseName(courseName);
+        return norm.Contains("field training", StringComparison.OrdinalIgnoreCase) ||
+               norm.Contains("التدريب الميداني", StringComparison.Ordinal) ||
+               norm.Contains("تدريب ميداني", StringComparison.Ordinal);
+    }
+
     public static bool IsSectionTimeless(Section section) =>
         section.IsTimeless ||
         (string.IsNullOrWhiteSpace(section.Days) &&
@@ -446,7 +484,7 @@ public class RulesEngineService
             string.Equals(g, "ناجح", StringComparison.OrdinalIgnoreCase))
             return true;
 
-        return GradePoints.TryGetValue(g, out var pts) && pts >= 1.0m; // D = 1.0 or higher
+        return GradePoints.TryGetValue(g, out var pts) && pts >= 0.7m; // D- (0.7) / D (1.0) or higher
     }
 
     public static bool IsPassedAndNotRepeatable(string? grade, string? status)

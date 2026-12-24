@@ -36,7 +36,7 @@ public class EligibilityAndScheduleGeneratorTests
             new() { Code = "CS209", Name = "Security Basics", Credits = 3, Difficulty = 3, Category = "required" },
             new() { Code = "CS210", Name = "Lab Practice", Credits = 1, Difficulty = 1, Category = "faculty" },
             new() { Code = "CS399", Name = "Compiler Design", Credits = 3, Difficulty = 4, Category = "required" }, // Not offered (R6)
-            new() { Code = "CS490", Name = "Field Training", Credits = 3, Difficulty = 2, Category = "required" }, // Timeless
+            new() { Code = "CS490", Name = "Senior Seminar", Credits = 3, Difficulty = 2, Category = "required" }, // Timeless
             new() { Code = "EL101", Name = "Photography", Credits = 3, Difficulty = 1, Category = "elective" }
         };
 
@@ -75,7 +75,7 @@ public class EligibilityAndScheduleGeneratorTests
             new() { Id = Guid.NewGuid(), TermCode = "2026-2", CourseCode = "CS210", MatchedCatalogCode = "CS210", SectionNumber = "1", Days = "Mon|Wed", StartTime = "09:00", EndTime = "10:00", Seats = 10 },
 
             // CS490: Timeless section under alias code
-            new() { Id = Guid.NewGuid(), TermCode = "2026-2", CourseCode = "CS490ALIAS", MatchedCatalogCode = "CS490", CourseName = "Field Training", SectionNumber = "1", IsTimeless = true, Seats = null },
+            new() { Id = Guid.NewGuid(), TermCode = "2026-2", CourseCode = "CS490ALIAS", MatchedCatalogCode = "CS490", CourseName = "Senior Seminar", SectionNumber = "1", IsTimeless = true, Seats = null },
 
             // EL101: Elective offered Sun|Tue 16:00-17:30
             new() { Id = Guid.NewGuid(), TermCode = "2026-2", CourseCode = "EL101", MatchedCatalogCode = "EL101", SectionNumber = "1", Days = "Sun|Tue", StartTime = "16:00", EndTime = "17:30", Seats = 30 }

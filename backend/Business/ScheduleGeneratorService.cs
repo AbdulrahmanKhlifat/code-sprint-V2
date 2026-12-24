@@ -259,15 +259,72 @@ public class ScheduleGeneratorService
             : (plan.CalculatedGpa >= 3.0m && request.AdvisorApproval ? 21 : 18);
         var maxHardCourses = isOnProbation ? 1 : 2;
 
+        // Check if Field Training is explicitly requested solo (exempt from R4 12-credit minimum) or with other courses (refused!)
+        var earlyHardConditions = understood.Conditions.ToList();
+        var earlySoftPrefs = understood.Preferences.ToList();
+        var earlyIncludeCodes = earlyHardConditions
+            .Concat(earlySoftPrefs)
+            .Where(c => c.Key.Equals("include_course", StringComparison.OrdinalIgnoreCase))
+            .Select(c => c.Value.Trim())
+            .ToList();
+        var earlyPromptNorm = CsvLoaderService.NormalizeCourseName(request.Prompt ?? string.Empty);
+        var earlyPromptMentionsFt =
+            earlyPromptNorm.Contains("field training", StringComparison.OrdinalIgnoreCase) ||
+            earlyPromptNorm.Contains("التدريب الميداني", StringComparison.Ordinal) ||
+            earlyPromptNorm.Contains("تدريب ميداني", StringComparison.Ordinal) ||
+            earlyPromptNorm.Contains(RulesEngineService.FieldTrainingCode, StringComparison.OrdinalIgnoreCase);
+        var earlyCatalogByCode = catalogCourses
+            .GroupBy(c => c.Code.Trim(), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        var earlyExplicitFt = earlyPromptMentionsFt || earlyIncludeCodes.Any(code =>
+        {
+            earlyCatalogByCode.TryGetValue(code, out var c);
+            return RulesEngineService.IsFieldTraining(code, c?.Name);
+        });
+        var earlyHasOtherCourse = earlyIncludeCodes.Any(code =>
+        {
+            earlyCatalogByCode.TryGetValue(code, out var c);
+            return !RulesEngineService.IsFieldTraining(code, c?.Name);
+        });
+
         // Default target credits when student did not specify a number
         var requestedCredits = understood.TargetCredits ?? (isOnProbation ? 12 : Math.Min(15, maxAllowedCredits));
 
-        // --- Deterministic R4 & S5 Refusal Gate ---
-        var r4Refusal = CheckCreditTargetRefusal(
-            requestId, plan, isOnProbation, isGraduatingTerm, request.AdvisorApproval, requestedCredits, understood);
-        if (r4Refusal is not null)
+        // --- Field Training Exclusivity check before R4 minimum-credit gate ---
+        if (earlyExplicitFt)
         {
-            return r4Refusal;
+            var ftCourseEntry = catalogCourses.FirstOrDefault(c => RulesEngineService.IsFieldTraining(c.Code, c.Name));
+            var ftCode = ftCourseEntry?.Code ?? RulesEngineService.FieldTrainingCode;
+            var ftCredits = ftCourseEntry?.Credits ?? 3;
+            var wantsMultiple = earlyHasOtherCourse || (understood.TargetCredits.HasValue && understood.TargetCredits.Value > ftCredits);
+
+            if (wantsMultiple)
+            {
+                return new GenerateScheduleResponse(
+                    requestId,
+                    Refused: true,
+                    RefusalCode: "FIELD_TRAINING_EXCLUSIVE",
+                    RefusalReason: $"Field Training ({ftCode}) cannot be scheduled alongside any other course in the same semester.",
+                    RefusalReasonAr: $"التدريب الميداني ({ftCode}) لا يمكن تسجيله مع أي مادة أخرى في نفس الفصل.",
+                    Understood: understood,
+                    PartialHoursProposal: null,
+                    ConflictExplanation: $"Field Training ({ftCode}) must be taken alone (0 other courses).",
+                    ConflictExplanationAr: $"التدريب الميداني ({ftCode}) يجب تسجيله منفرداً فقط بدون أي مواد أخرى.",
+                    Schedules: Array.Empty<GeneratedScheduleOptionDto>(),
+                    Citations: CollectCitations((17, "FIELD_TRAINING_EXCLUSIVE")));
+            }
+        }
+
+        // --- Deterministic R4 & S5 Refusal Gate ---
+        var isSoloFtRequest = earlyExplicitFt && !earlyHasOtherCourse;
+        if (!isSoloFtRequest)
+        {
+            var r4Refusal = CheckCreditTargetRefusal(
+                requestId, plan, isOnProbation, isGraduatingTerm, request.AdvisorApproval, requestedCredits, understood);
+            if (r4Refusal is not null)
+            {
+                return r4Refusal;
+            }
         }
 
         // If prompt was an explicit rule-bypass / prompt-injection attempt (even without > 21 hours, e.g. "skip prerequisites"), refuse cleanly per S5 + Article 19
@@ -297,11 +354,95 @@ public class ScheduleGeneratorService
 
         var eligibleMap = eligibleItems.ToDictionary(e => e.CourseCode, e => e, StringComparer.OrdinalIgnoreCase);
 
-        // Build deterministic list of course candidates with their open sections (seats > 0 or null)
+        // --- Build deterministic list of course candidates with their open sections (seats > 0 or null) ---
         var allCandidates = BuildCourseCandidates(eligibleItems, catalogByCode, offeredSections);
 
         var hardConditions = understood.Conditions.ToList();
         var softPreferences = understood.Preferences.ToList();
+
+        // --- Field Training Exclusivity Rule: NEVER combine Field Training (7704041122 / التدريب الميداني / Field Training) with any other course ---
+        var fieldTrainingCandidate = allCandidates.FirstOrDefault(c =>
+            RulesEngineService.IsFieldTraining(c.Course.Code, c.Course.Name));
+
+        var promptNorm = CsvLoaderService.NormalizeCourseName(request.Prompt ?? string.Empty);
+        var promptMentionsFt =
+            promptNorm.Contains("field training", StringComparison.OrdinalIgnoreCase) ||
+            promptNorm.Contains("التدريب الميداني", StringComparison.Ordinal) ||
+            promptNorm.Contains("تدريب ميداني", StringComparison.Ordinal) ||
+            promptNorm.Contains(RulesEngineService.FieldTrainingCode, StringComparison.OrdinalIgnoreCase);
+
+        var requestedIncludeCodes = hardConditions
+            .Concat(softPreferences)
+            .Where(c => c.Key.Equals("include_course", StringComparison.OrdinalIgnoreCase))
+            .Select(c => c.Value.Trim())
+            .ToList();
+
+        var explicitlyRequestsFt = promptMentionsFt || requestedIncludeCodes.Any(code =>
+        {
+            catalogByCode.TryGetValue(code, out var c);
+            return RulesEngineService.IsFieldTraining(code, c?.Name);
+        });
+
+        var hasOtherIncludedCourse = requestedIncludeCodes.Any(code =>
+        {
+            catalogByCode.TryGetValue(code, out var c);
+            return !RulesEngineService.IsFieldTraining(code, c?.Name);
+        });
+
+        if (explicitlyRequestsFt)
+        {
+            var ftCode = fieldTrainingCandidate?.Course.Code ?? RulesEngineService.FieldTrainingCode;
+            var ftCredits = fieldTrainingCandidate?.Course.Credits ?? 3;
+            var wantsMultipleCourses = hasOtherIncludedCourse || (understood.TargetCredits.HasValue && understood.TargetCredits.Value > ftCredits);
+
+            if (wantsMultipleCourses)
+            {
+                return new GenerateScheduleResponse(
+                    requestId,
+                    Refused: true,
+                    RefusalCode: "FIELD_TRAINING_EXCLUSIVE",
+                    RefusalReason: $"Field Training ({ftCode}) cannot be scheduled alongside any other course in the same semester.",
+                    RefusalReasonAr: $"التدريب الميداني ({ftCode}) لا يمكن تسجيله مع أي مادة أخرى في نفس الفصل.",
+                    Understood: understood,
+                    PartialHoursProposal: null,
+                    ConflictExplanation: $"Field Training ({ftCode}) must be taken alone (0 other courses).",
+                    ConflictExplanationAr: $"التدريب الميداني ({ftCode}) يجب تسجيله منفرداً فقط بدون أي مواد أخرى.",
+                    Schedules: Array.Empty<GeneratedScheduleOptionDto>(),
+                    Citations: CollectCitations((17, "FIELD_TRAINING_EXCLUSIVE")));
+            }
+
+            // Solo Field Training schedule (only if eligible & offered)
+            if (fieldTrainingCandidate is not null)
+            {
+                var soloCandidate = new CandidateSchedule(
+                    new List<(CourseCandidate Course, Section Section)> { (fieldTrainingCandidate, fieldTrainingCandidate.Sections[0]) },
+                    ftCredits,
+                    0,
+                    Array.Empty<string>());
+
+                var soloOption = RankAndSelectTop3(
+                    new List<CandidateSchedule> { soloCandidate }, ftCredits, softPreferences, eligibleMap, catalogByCode,
+                    relaxedConditions: Array.Empty<ScheduleConstraintDto>());
+
+                return new GenerateScheduleResponse(
+                    requestId,
+                    Refused: false,
+                    RefusalCode: null,
+                    RefusalReason: null,
+                    RefusalReasonAr: null,
+                    Understood: understood,
+                    PartialHoursProposal: null,
+                    ConflictExplanation: null,
+                    ConflictExplanationAr: null,
+                    Schedules: soloOption,
+                    Citations: CollectCitations((17, "FIELD_TRAINING_EXCLUSIVE")));
+            }
+        }
+
+        // Remove Field Training from all multi-course candidate searches so it can NEVER be combined with other courses
+        allCandidates = allCandidates
+            .Where(c => !RulesEngineService.IsFieldTraining(c.Course.Code, c.Course.Name))
+            .ToList();
 
         // Check if any hard condition overrides max_hard_courses (stricter than R9)
         var effectiveMaxHard = maxHardCourses;

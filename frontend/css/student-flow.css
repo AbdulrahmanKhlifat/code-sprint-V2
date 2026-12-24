@@ -556,6 +556,14 @@ html[dir='rtl'] .sf-table th {
   color: var(--sf-gray-text);
 }
 
+.grade-ltr {
+  display: inline-block;
+  direction: ltr;
+  unicode-bidi: isolate;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
 .review-actions {
   display: inline-flex;
   align-items: center;

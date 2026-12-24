@@ -24,7 +24,7 @@ public class RulesEngineTests
             new() { Code = "CS208", Name = "Software Eng", Credits = 3, Difficulty = 3 },
             new() { Code = "CS209", Name = "Cloud Computing", Credits = 3, Difficulty = 3 },
             new() { Code = "CS499", Name = "Graduation Project (2)", Credits = 3, Difficulty = 2 },
-            new() { Code = "CS490", Name = "Field Training", Credits = 3, Difficulty = 2 },
+            new() { Code = "CS490", Name = "Senior Seminar", Credits = 3, Difficulty = 2 },
             new() { Code = "CS399", Name = "Unoffered Course", Credits = 3, Difficulty = 2 }
         };
 
@@ -46,7 +46,7 @@ public class RulesEngineTests
             new() { Id = Guid.NewGuid(), CourseCode = "CS209", MatchedCatalogCode = "CS209", SectionNumber = "1", Days = "Sun|Tue", StartTime = "16:00", EndTime = "17:30", Seats = 10 },
             // Timeless sections + alias code for Graduation Project (2)
             new() { Id = Guid.NewGuid(), CourseCode = "CS999ALIAS", MatchedCatalogCode = "CS499", CourseName = "Graduation Project (2)", SectionNumber = "1", Days = null, StartTime = null, EndTime = null, IsTimeless = true, Seats = null },
-            new() { Id = Guid.NewGuid(), CourseCode = "CS490", MatchedCatalogCode = "CS490", CourseName = "Field Training", SectionNumber = "1", Days = null, StartTime = null, EndTime = null, IsTimeless = true, Seats = null }
+            new() { Id = Guid.NewGuid(), CourseCode = "CS490", MatchedCatalogCode = "CS490", CourseName = "Senior Seminar", SectionNumber = "1", Days = null, StartTime = null, EndTime = null, IsTimeless = true, Seats = null }
         };
 
         return (catalog, timetable);

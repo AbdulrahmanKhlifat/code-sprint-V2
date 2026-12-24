@@ -117,7 +117,16 @@ public static partial class ArabicTextNormalizer
             trimmed.Equals("W", StringComparison.OrdinalIgnoreCase) ||
             trimmed.Equals("WF", StringComparison.OrdinalIgnoreCase))
         {
-            return ("W", "withdrawn");
+            return (trimmed.Equals("WF", StringComparison.OrdinalIgnoreCase) ? "WF" : "W", "withdrawn");
+        }
+
+        // Failed / Denied / No Credit symbols (Z, U, NC, NP)
+        if (trimmed.Equals("Z", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("U", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("NC", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("NP", StringComparison.OrdinalIgnoreCase))
+        {
+            return (trimmed.ToUpperInvariant(), "failed");
         }
 
         // Incomplete
@@ -177,7 +186,8 @@ public static partial class ArabicTextNormalizer
         ["D"]  = 1.0m,
         ["D-"] = 0.7m,
         ["F"]  = 0.0m,
-        ["E"]  = 0.0m
+        ["E"]  = 0.0m,
+        ["Z"]  = 0.0m
     };
 
     private static readonly Dictionary<string, string> ArabicToEnglishGrade = new(StringComparer.Ordinal)

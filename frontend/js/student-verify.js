@@ -122,6 +122,29 @@ planFileInput.addEventListener('change', async (e) => {
 });
 
 // ---- Render Parsed Courses ----
+function getGradeStatusBadge(course) {
+  const isAr = document.documentElement.lang === 'ar' || document.documentElement.dir === 'rtl';
+  const status = (course.courseStatus || '').toLowerCase();
+  const grade = (course.grade && course.grade !== '—') ? course.grade.toUpperCase() : '';
+
+  if (course.status === 'Needs Review' || status === 'unreadable') {
+    return { cls: 'pill-amber', label: isAr ? 'يحتاج مراجعة' : 'Needs Review' };
+  }
+  if (status === 'withdrawn' || grade === 'W' || grade === 'WF') {
+    return { cls: 'pill-gray', label: isAr ? `منسحب (${grade || 'W'})` : `Withdrawn (${grade || 'W'})` };
+  }
+  if (status === 'failed' || grade === 'F' || grade === 'Z' || grade === 'U' || grade === 'NC' || grade === 'NP') {
+    return { cls: 'pill-red', label: isAr ? `راسب (${grade || 'F'})` : `Failed (${grade || 'F'})` };
+  }
+  if (status === 'incomplete' || grade === 'I') {
+    return { cls: 'pill-amber', label: isAr ? 'غير مكتمل (I)' : 'Incomplete (I)' };
+  }
+  if (status === 'in_progress' || grade === 'IP' || grade === 'تدرس') {
+    return { cls: 'pill-blue', label: isAr ? 'قيد الدراسة (IP)' : 'In Progress (IP)' };
+  }
+  return { cls: 'pill-green', label: isAr ? 'ناجح' : 'Passed' };
+}
+
 function renderParsedCourses() {
   if (parsedCourses.length === 0) {
     const emptyMsg = window.I18n
@@ -139,25 +162,31 @@ function renderParsedCourses() {
 
   parsedCoursesBody.innerHTML = parsedCourses
     .map((course, index) => {
-      const isReview = course.status === 'Needs Review';
+      const isReview = course.status === 'Needs Review' || course.courseStatus === 'unreadable';
+      const badge = getGradeStatusBadge(course);
+      const hasSuggestion = Boolean(course.suggestedCode);
       return `
         <tr class="${isReview ? 'needs-review-row' : ''}">
-          <td class="code-cell">${escapeHtml(course.code)}</td>
+          <td class="code-cell"><span dir="ltr" class="grade-ltr">${escapeHtml(course.code)}</span></td>
           <td>${escapeHtml(course.name)}</td>
-          <td>${escapeHtml(course.grade)}</td>
+          <td><span dir="ltr" class="grade-ltr">${escapeHtml(course.grade)}</span></td>
           <td>${course.credits}</td>
           <td>
             ${
               isReview
                 ? `
                   <div class="review-actions">
-                    <span class="pill pill-amber">Needs Review</span>
-                    <button type="button" class="confirm-select-btn" data-confirm-index="${index}">
-                      <span>Confirm as ${escapeHtml(course.suggestedCode || course.code)}</span>
-                    </button>
+                    <span class="pill ${badge.cls}">${escapeHtml(badge.label)}</span>
+                    ${
+                      course.courseStatus !== 'unreadable'
+                        ? `<button type="button" class="confirm-select-btn" data-confirm-index="${index}">
+                             <span>${hasSuggestion ? `Confirm as ${escapeHtml(course.suggestedCode)}` : 'Acknowledge Row'}</span>
+                           </button>`
+                        : ''
+                    }
                   </div>
                 `
-                : `<span class="pill pill-green">Verified</span>`
+                : `<span class="pill ${badge.cls}">${escapeHtml(badge.label)}</span>`
             }
           </td>
         </tr>
@@ -171,7 +200,7 @@ function renderParsedCourses() {
       const item = parsedCourses[idx];
       if (!item) return;
       item.code = item.suggestedCode || item.code;
-      item.status = 'Verified';
+      item.status = 'Resolved';
       if (currentPlan?.questions) {
         currentPlan.questions
           .filter((q) => q.courseRowId === item.id)

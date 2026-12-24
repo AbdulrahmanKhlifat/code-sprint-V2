@@ -142,10 +142,21 @@ public class FullSystemIntegrationTests
         Assert.Equal(132, reemPlan.TotalPlanHours);
         Assert.Contains(reemPlan.Courses, c => c.Status == "in_progress");
 
-        // Confirm Reem's plan via PUT /api/plans/{planId}/confirm
-        var confirmResp = await client.PutAsJsonAsync(
+        // Unresolved non-catalog transfer/remedial rows (1102096, 7706061098, 7706061099) are flagged NeedsReview
+        // Confirming without resolving them is rejected (400 UNRESOLVED_AMBIGUITIES)
+        var unackConfirm = await client.PutAsJsonAsync(
             $"/api/plans/{reemPlan.PlanId}/confirm",
             new ConfirmPlanRequest(reemPlan.CalculatedGpa, reemPlan.CalculatedCompletedHours, Array.Empty<ConfirmPlanCourseUpdate>(), null));
+        Assert.Equal(HttpStatusCode.BadRequest, unackConfirm.StatusCode);
+
+        // Explicitly acknowledge the flagged UNKNOWN_COURSE questions, then confirm -> 200 OK
+        var resolvedUnknownIds = reemPlan.Questions
+            .Where(q => q.Type == "UNKNOWN_COURSE")
+            .Select(q => q.QuestionId)
+            .ToList();
+        var confirmResp = await client.PutAsJsonAsync(
+            $"/api/plans/{reemPlan.PlanId}/confirm",
+            new ConfirmPlanRequest(reemPlan.CalculatedGpa, reemPlan.CalculatedCompletedHours, Array.Empty<ConfirmPlanCourseUpdate>(), resolvedUnknownIds));
         Assert.Equal(HttpStatusCode.OK, confirmResp.StatusCode);
         var confirmDto = await confirmResp.Content.ReadFromJsonAsync<ConfirmPlanResponse>(JsonOpts);
         Assert.True(confirmDto!.IsConfirmed);

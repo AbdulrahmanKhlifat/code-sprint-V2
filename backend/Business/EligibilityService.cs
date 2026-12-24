@@ -361,6 +361,12 @@ public class EligibilityService
                     ? $"مسموح بإعادتها (التقدير السابق أقل من C) ومطروحة في الفصل {termCode} بعدد {openSections.Count} شعبة متاحة."
                     : $"جميع المتطلبات مستوفاة والمادة مطروحة في الفصل {termCode} بعدد {openSections.Count} شعبة متاحة.";
 
+                if (RulesEngineService.IsFieldTraining(code, course.Name))
+                {
+                    reasonEn += " Must be taken alone (cannot be combined with any other course in the same semester).";
+                    reasonAr += " يجب تسجيلها منفردة فقط (لا يمكن تنزيل أي مادة أخرى معها في نفس الفصل).";
+                }
+
                 allowed.Add(new CourseEligibilityItemDto(
                     code, course.Name, course.Credits, course.Difficulty, course.Category,
                     Status: "allowed",
