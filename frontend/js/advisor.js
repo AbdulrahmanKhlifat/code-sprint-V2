@@ -1,5 +1,3 @@
-const API_BASE_URL = 'http://localhost:5129/api';
-
 const htmlEl = document.documentElement;
 const darkModeToggle = document.getElementById('darkModeToggle');
 const statPending = document.getElementById('statPending');
@@ -27,9 +25,8 @@ const returnBtn = document.getElementById('returnBtn');
 const approveBtn = document.getElementById('approveBtn');
 const toastEl = document.getElementById('toast');
 
-// Starts empty until loaded from backend API
 let reviewQueue = [];
-let selectedStudentId = null;
+let selectedReviewId = null;
 let approvedTodayCount = 0;
 let toastTimer = null;
 
@@ -61,7 +58,6 @@ function escapeHtml(text) {
   return div.innerHTML;
 }
 
-// ---- Search Toggle ----
 toggleSearchBtn.addEventListener('click', () => {
   queueSearchBox.classList.toggle('hidden');
   if (!queueSearchBox.classList.contains('hidden')) {
@@ -71,7 +67,6 @@ toggleSearchBtn.addEventListener('click', () => {
 
 queueSearchInput.addEventListener('input', () => renderQueue());
 
-// ---- Render Stats ----
 function renderStats() {
   const pendingCount = reviewQueue.length;
   const highCredit = reviewQueue.filter((s) => (s.credits || 0) > 18);
@@ -85,13 +80,12 @@ function renderStats() {
   statProbation.textContent = `${probation.length} ${probation.length === 1 ? 'Student' : 'Students'}`;
 }
 
-// ---- Render Queue ----
 function renderQueue() {
   const query = queueSearchInput.value.trim().toLowerCase();
   const filtered = reviewQueue.filter(
     (s) =>
-      s.name.toLowerCase().includes(query) ||
-      s.id.toLowerCase().includes(query)
+      (s.name || '').toLowerCase().includes(query) ||
+      (s.id || '').toLowerCase().includes(query)
   );
 
   queueHeading.textContent = `Review Queue (${filtered.length})`;
@@ -103,9 +97,10 @@ function renderQueue() {
 
   queueList.innerHTML = filtered
     .map((student) => {
-      const isActive = student.id === selectedStudentId;
+      const reviewKey = student.reviewId || student.id;
+      const isActive = reviewKey === selectedReviewId;
       return `
-        <button type="button" class="queue-item ${isActive ? 'active' : ''}" data-student-id="${escapeHtml(student.id)}">
+        <button type="button" class="queue-item ${isActive ? 'active' : ''}" data-review-id="${escapeHtml(reviewKey)}">
           <div class="queue-item-name">${escapeHtml(student.name)} (ID: ${escapeHtml(student.id)})</div>
           <div class="queue-item-meta">GPA: ${escapeHtml(String(student.gpa))} &middot; ${student.credits} Credits</div>
           <span class="queue-item-badge ${escapeHtml(student.badgeClass || 'badge-gray')}">
@@ -119,16 +114,15 @@ function renderQueue() {
 
   queueList.querySelectorAll('.queue-item').forEach((btn) => {
     btn.addEventListener('click', () => {
-      selectedStudentId = btn.dataset.studentId;
+      selectedReviewId = btn.dataset.reviewId;
       renderQueue();
       renderReviewDetail();
     });
   });
 }
 
-// ---- Render Review Detail ----
 function renderReviewDetail() {
-  const student = reviewQueue.find((s) => s.id === selectedStudentId);
+  const student = reviewQueue.find((s) => (s.reviewId || s.id) === selectedReviewId);
 
   if (!student) {
     reviewHeading.textContent = 'Schedule Review';
@@ -196,23 +190,23 @@ function renderReviewDetail() {
   approveBtn.disabled = false;
 }
 
-// ---- Advisor Actions ----
+// ---- Advisor Actions (API_CONTRACT: POST /api/advisor/reviews/{reviewId}/decision) ----
 async function submitDecision(decision) {
-  if (!selectedStudentId) return;
-  const notes = advisorNotes.value.trim();
+  if (!selectedReviewId) return;
+  const comment = advisorNotes.value.trim();
 
   try {
-    await fetch(`${API_BASE_URL}/advisor/${decision}`, {
+    await ApiClient.request(`/advisor/reviews/${selectedReviewId}/decision`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ studentId: selectedStudentId, notes }),
+      body: JSON.stringify({ decision, comment }),
     });
-  } catch {
-    // Backend endpoint optional until wired
+  } catch (err) {
+    showToast(err.message || 'Could not submit advisor decision.');
+    return;
   }
 
-  reviewQueue = reviewQueue.filter((s) => s.id !== selectedStudentId);
-  if (decision === 'approve') {
+  reviewQueue = reviewQueue.filter((s) => (s.reviewId || s.id) !== selectedReviewId);
+  if (decision === 'approved') {
     approvedTodayCount += 1;
     showToast('Schedule approved and signed off.');
   } else {
@@ -220,16 +214,32 @@ async function submitDecision(decision) {
   }
 
   advisorNotes.value = '';
-  selectedStudentId = reviewQueue[0]?.id || null;
+  selectedReviewId = reviewQueue[0]?.reviewId || reviewQueue[0]?.id || null;
   renderStats();
   renderQueue();
   renderReviewDetail();
 }
 
-returnBtn.addEventListener('click', () => submitDecision('return'));
-approveBtn.addEventListener('click', () => submitDecision('approve'));
+async function loadAdvisorReviews() {
+  if (!ApiClient.getToken()) return;
+  try {
+    const data = await ApiClient.request('/advisor/reviews', { method: 'GET' });
+    if (Array.isArray(data)) {
+      reviewQueue = data;
+      selectedReviewId = reviewQueue[0]?.reviewId || reviewQueue[0]?.id || null;
+      renderStats();
+      renderQueue();
+      renderReviewDetail();
+    }
+  } catch {
+    // O2 advisor endpoint optional until enabled on backend
+  }
+}
 
-// Initial empty render
+returnBtn.addEventListener('click', () => submitDecision('rejected'));
+approveBtn.addEventListener('click', () => submitDecision('approved'));
+
 renderStats();
 renderQueue();
 renderReviewDetail();
+loadAdvisorReviews();

@@ -1,5 +1,3 @@
-const API_BASE_URL = 'http://localhost:5129/api';
-
 const htmlEl = document.documentElement;
 const darkModeToggle = document.getElementById('darkModeToggle');
 const loginForm = document.getElementById('loginForm');
@@ -19,14 +17,12 @@ function applyTheme(isDark) {
   localStorage.setItem('theme', isDark ? 'dark' : 'light');
 }
 
-const savedTheme = localStorage.getItem('theme');
-if (savedTheme === 'dark') {
+if (localStorage.getItem('theme') === 'dark') {
   applyTheme(true);
 }
 
 darkModeToggle.addEventListener('click', () => {
-  const isCurrentlyDark = htmlEl.classList.contains('dark');
-  applyTheme(!isCurrentlyDark);
+  applyTheme(!htmlEl.classList.contains('dark'));
 });
 
 // ---- Password Visibility Toggle ----
@@ -49,16 +45,16 @@ function clearMessage() {
   formMessage.className = 'form-message hidden';
 }
 
-// ---- Login Form Submit ----
+// ---- Login Form Submit (API_CONTRACT: POST /api/auth/login) ----
 loginForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   clearMessage();
 
-  const studentId = studentIdInput.value.trim();
+  const email = studentIdInput.value.trim();
   const password = passwordInput.value;
 
-  if (!studentId || !password) {
-    showMessage('Please enter both your User / Student ID and Password.', 'error');
+  if (!email || !password) {
+    showMessage('Please enter both your Email / Student ID and Password.', 'error');
     return;
   }
 
@@ -66,26 +62,26 @@ loginForm.addEventListener('submit', async (event) => {
   loginBtn.textContent = 'Logging in...';
 
   try {
-    const response = await fetch(`${API_BASE_URL}/auth/login`, {
+    const data = await ApiClient.request('/auth/login', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ identifier: studentId, password }),
+      body: JSON.stringify({ email, password }),
     });
 
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`);
-    }
+    ApiClient.setAuth(data.token, data.user);
+    const role = (data.user?.role || 'student').toLowerCase();
+    showMessage(`Welcome back, ${data.user?.displayName || email}! Redirecting...`, 'info');
 
-    const data = await response.json();
-    if (data.token) {
-      localStorage.setItem('authToken', data.token);
-    }
-    showMessage(`Welcome back, ${studentId}!`, 'info');
-  } catch {
-    showMessage(
-      `Login submitted for "${studentId}". Connect POST /api/auth/login on the backend to authenticate.`,
-      'info'
-    );
+    setTimeout(() => {
+      if (role === 'admin') {
+        window.location.href = 'admin.html';
+      } else if (role === 'advisor') {
+        window.location.href = 'advisor.html';
+      } else {
+        window.location.href = 'student-verify.html';
+      }
+    }, 350);
+  } catch (err) {
+    showMessage(err.message || 'Invalid email or password.', 'error');
   } finally {
     loginBtn.disabled = false;
     loginBtn.textContent = 'Log In';

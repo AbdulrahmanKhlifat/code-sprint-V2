@@ -1,5 +1,3 @@
-const API_BASE_URL = 'http://localhost:5129/api';
-
 const htmlEl = document.documentElement;
 const darkModeToggle = document.getElementById('darkModeToggle');
 const planDropzone = document.getElementById('planDropzone');
@@ -21,41 +19,8 @@ const exportCalendarBtn = document.getElementById('exportCalendarBtn');
 const saveProfileBtn = document.getElementById('saveProfileBtn');
 const toastEl = document.getElementById('toast');
 
-// ---- Schedule Variants (Default matches mockup) ----
-const SCHEDULE_VARIANTS = [
-  {
-    summary: 'Weekly load: 15 Credits · 5 Courses · Friday afternoon free',
-    courses: [
-      { name: 'Introduction to Computer Science', code: 'CS-101', day: 'Mon & Wed', timeSlot: '09:00 AM – 10:30 AM', location: 'Lecture Hall 301', type: 'Subject', status: 'Suggested' },
-      { name: 'Calculus & Analytical Geometry', code: 'MATH-120', day: 'Mon & Wed', timeSlot: '11:00 AM – 12:30 PM', location: 'Room 204', type: 'Subject', status: 'Suggested' },
-      { name: 'Physics I: Mechanics & Lab', code: 'PHYS-110', day: 'Tue & Thu', timeSlot: '09:00 AM – 10:30 AM', location: 'Science Lab B', type: 'Subject', status: 'Suggested' },
-      { name: 'Discrete Mathematics', code: 'MATH-216', day: 'Tue & Thu', timeSlot: '11:00 AM – 12:30 PM', location: 'Hall A', type: 'Subject', status: 'Suggested' },
-      { name: 'Software Engineering Fundamentals', code: 'SE-202', day: 'Fri', timeSlot: '09:00 AM – 11:30 AM', location: 'Tech Lab 4', type: 'Subject', status: 'Suggested' },
-    ],
-  },
-  {
-    summary: 'Weekly load: 15 Credits · 5 Courses · No Friday classes',
-    courses: [
-      { name: 'Introduction to Computer Science', code: 'CS-101', day: 'Mon & Wed', timeSlot: '08:30 AM – 10:00 AM', location: 'Lecture Hall 301', type: 'Subject', status: 'Suggested' },
-      { name: 'Calculus & Analytical Geometry', code: 'MATH-120', day: 'Mon & Wed', timeSlot: '10:30 AM – 12:00 PM', location: 'Room 204', type: 'Subject', status: 'Suggested' },
-      { name: 'Software Engineering Fundamentals', code: 'SE-202', day: 'Mon & Wed', timeSlot: '01:00 PM – 02:30 PM', location: 'Tech Lab 4', type: 'Subject', status: 'Suggested' },
-      { name: 'Physics I: Mechanics & Lab', code: 'PHYS-110', day: 'Tue & Thu', timeSlot: '09:00 AM – 10:30 AM', location: 'Science Lab B', type: 'Subject', status: 'Suggested' },
-      { name: 'Discrete Mathematics', code: 'MATH-216', day: 'Tue & Thu', timeSlot: '11:00 AM – 12:30 PM', location: 'Hall A', type: 'Subject', status: 'Suggested' },
-    ],
-  },
-  {
-    summary: 'Weekly load: 15 Credits · 5 Courses · Morning classes only',
-    courses: [
-      { name: 'Introduction to Computer Science', code: 'CS-101', day: 'Mon & Wed', timeSlot: '08:30 AM – 10:00 AM', location: 'Lecture Hall 301', type: 'Subject', status: 'Suggested' },
-      { name: 'Discrete Mathematics', code: 'MATH-216', day: 'Mon & Wed', timeSlot: '10:15 AM – 11:45 AM', location: 'Hall A', type: 'Subject', status: 'Suggested' },
-      { name: 'Physics I: Mechanics & Lab', code: 'PHYS-110', day: 'Tue & Thu', timeSlot: '08:30 AM – 10:00 AM', location: 'Science Lab B', type: 'Subject', status: 'Suggested' },
-      { name: 'Calculus & Analytical Geometry', code: 'MATH-120', day: 'Tue & Thu', timeSlot: '10:15 AM – 11:45 AM', location: 'Room 204', type: 'Subject', status: 'Suggested' },
-      { name: 'Software Engineering Fundamentals', code: 'SE-202', day: 'Fri', timeSlot: '09:00 AM – 11:30 AM', location: 'Tech Lab 4', type: 'Subject', status: 'Suggested' },
-    ],
-  },
-];
-
-let currentVariantIndex = 0;
+let generatedSchedules = [];
+let activeScheduleIndex = 0;
 let currentCourses = [];
 let isAccepted = false;
 let toastTimer = null;
@@ -75,17 +40,13 @@ darkModeToggle.addEventListener('click', () => {
   applyTheme(!htmlEl.classList.contains('dark'));
 });
 
-// ---- Toast ----
 function showToast(message) {
   toastEl.textContent = message;
   toastEl.classList.remove('hidden');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => {
-    toastEl.classList.add('hidden');
-  }, 3200);
+  toastTimer = setTimeout(() => toastEl.classList.add('hidden'), 3500);
 }
 
-// ---- Render Schedule Table ----
 function escapeHtml(text) {
   const div = document.createElement('div');
   div.textContent = text;
@@ -134,7 +95,30 @@ function renderSchedule() {
     : 'Accept Schedule';
 }
 
-// ---- File Upload ----
+function mapScheduleOption(schedule) {
+  return (schedule.sections || []).map((sec) => ({
+    name: sec.courseName || sec.courseCode,
+    code: sec.courseCode,
+    day: sec.isTimeless ? 'Async / Timeless' : (sec.days || []).join(' & '),
+    timeSlot: sec.isTimeless ? 'Flexible' : `${sec.startTime || ''} – ${sec.endTime || ''}`,
+    location: sec.room || 'TBA',
+    type: sec.isConditional ? 'Conditional' : 'Subject',
+    status: isAccepted ? 'Accepted' : 'Suggested',
+    credits: sec.credits || 0,
+  }));
+}
+
+function selectScheduleOption(index) {
+  const schedule = generatedSchedules[index];
+  if (!schedule) return;
+  activeScheduleIndex = index;
+  isAccepted = false;
+  currentCourses = mapScheduleOption(schedule);
+  weeklyLoadSummary.textContent = `Weekly load: ${schedule.totalCredits || 0} Credits · ${currentCourses.length} Courses · Option ${index + 1} of ${generatedSchedules.length}`;
+  renderSchedule();
+}
+
+// ---- File Upload (API_CONTRACT: POST /api/plans/upload) ----
 function formatFileSize(bytes) {
   if (bytes < 1024) return `${bytes} B`;
   const kb = bytes / 1024;
@@ -142,20 +126,34 @@ function formatFileSize(bytes) {
   return `${(kb / 1024).toFixed(1)} MB`;
 }
 
-function handlePlanFile(file) {
+async function handlePlanFile(file) {
   if (!file) return;
-  const allowed = ['.pdf', '.csv', '.doc', '.docx'];
+  const allowed = ['.pdf', '.png', '.jpg', '.jpeg'];
   const lower = file.name.toLowerCase();
   if (!allowed.some((ext) => lower.endsWith(ext))) {
-    showToast('Please upload a PDF, CSV, or DOCX file.');
+    showToast('Please upload a PDF or image (PNG/JPG) study plan.');
     return;
   }
 
   planFileName.textContent = file.name;
   planFileSize.textContent = formatFileSize(file.size);
   planStatusBadge.classList.remove('hidden');
-  planStatusText.textContent = 'Uploaded successfully';
-  showToast(`Uploaded ${file.name}`);
+  planStatusText.textContent = 'Uploading...';
+
+  try {
+    const formData = new FormData();
+    formData.append('file', file);
+    const plan = await ApiClient.request('/plans/upload', {
+      method: 'POST',
+      body: formData,
+    });
+    if (plan?.planId) ApiClient.setActivePlanId(plan.planId);
+    planStatusText.textContent = 'Uploaded successfully';
+    showToast(`Uploaded ${file.name}. Confirm courses in Step 2 before generating.`);
+  } catch (err) {
+    planStatusText.textContent = 'Upload failed';
+    showToast(err.message || 'Could not upload plan.');
+  }
 }
 
 changeFileBtn.addEventListener('click', () => planFileInput.click());
@@ -189,61 +187,71 @@ presetChips.forEach((chip) => {
   });
 });
 
-// ---- Generate / Regenerate Schedule ----
-async function generateSchedule(cycleNext = false) {
+// ---- Generate / Cycle Schedule (API_CONTRACT: POST /api/plans/{planId}/schedules/generate) ----
+async function generateSchedule(cycleExisting = false) {
+  if (cycleExisting && generatedSchedules.length > 1) {
+    const nextIdx = (activeScheduleIndex + 1) % generatedSchedules.length;
+    selectScheduleOption(nextIdx);
+    showToast(`Showing schedule option ${nextIdx + 1} of ${generatedSchedules.length}`);
+    return;
+  }
+
   const prompt = promptTextarea.value.trim();
   if (!prompt) {
     showToast('Please enter a prompt describing your preferred schedule.');
     return;
   }
 
+  const planId = ApiClient.getActivePlanId();
+  if (!planId) {
+    showToast('Please upload and confirm your study plan first.');
+    return;
+  }
+
+  const isArabic = /[\u0600-\u06FF]/.test(prompt);
   generateScheduleBtn.disabled = true;
   generateScheduleBtn.querySelector('span').textContent = 'Generating...';
 
   try {
-    const response = await fetch(`${API_BASE_URL}/schedule/generate`, {
+    const data = await ApiClient.request(`/plans/${planId}/schedules/generate`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prompt, planFile: planFileName.textContent }),
+      body: JSON.stringify({
+        prompt,
+        language: isArabic ? 'ar' : 'en',
+        advisorApproval: false,
+        acceptPartialHours: false,
+      }),
     });
 
-    if (response.ok) {
-      const data = await response.json();
-      if (Array.isArray(data.courses) && data.courses.length > 0) {
-        currentCourses = data.courses;
-        if (data.summary) weeklyLoadSummary.textContent = data.summary;
-        isAccepted = false;
-        renderSchedule();
-        showToast('AI schedule generated!');
-        return;
-      }
+    if (data.refused) {
+      generatedSchedules = [];
+      currentCourses = [];
+      renderSchedule();
+      weeklyLoadSummary.textContent = data.refusalReason || 'Request refused by registration rules.';
+      showToast(data.refusalReason || 'Request refused by registration rules.');
+      return;
     }
-  } catch {
-    // Fallback to smart local preview variants until backend AI endpoint is live
+
+    generatedSchedules = data.schedules || [];
+    if (generatedSchedules.length === 0) {
+      currentCourses = [];
+      renderSchedule();
+      showToast('No rule-compliant schedules matched your request.');
+      return;
+    }
+
+    selectScheduleOption(0);
+    if (data.partialHoursProposal?.requiresConsent) {
+      showToast(data.partialHoursProposal.reason || 'Partial hours schedule generated.');
+    } else {
+      showToast(`Generated ${generatedSchedules.length} rule-compliant schedule option(s)!`);
+    }
+  } catch (err) {
+    showToast(err.message || 'Could not generate schedule. Ensure you are logged in and your plan is confirmed.');
   } finally {
     generateScheduleBtn.disabled = false;
     generateScheduleBtn.querySelector('span').textContent = 'Generate Schedule';
   }
-
-  if (cycleNext) {
-    currentVariantIndex = (currentVariantIndex + 1) % SCHEDULE_VARIANTS.length;
-  } else {
-    const lowerPrompt = prompt.toLowerCase();
-    if (lowerPrompt.includes('no friday')) {
-      currentVariantIndex = 1;
-    } else if (lowerPrompt.includes('morning')) {
-      currentVariantIndex = 2;
-    } else {
-      currentVariantIndex = 0;
-    }
-  }
-
-  const chosen = SCHEDULE_VARIANTS[currentVariantIndex];
-  currentCourses = chosen.courses.map((c) => ({ ...c, status: 'Suggested' }));
-  weeklyLoadSummary.textContent = chosen.summary;
-  isAccepted = false;
-  renderSchedule();
-  showToast('Suggested schedule updated!');
 }
 
 generateScheduleBtn.addEventListener('click', () => generateSchedule(false));
@@ -251,6 +259,7 @@ regenerateBtn.addEventListener('click', () => generateSchedule(true));
 
 // ---- Accept Schedule ----
 acceptScheduleBtn.addEventListener('click', () => {
+  if (currentCourses.length === 0) return;
   isAccepted = true;
   currentCourses = currentCourses.map((c) => ({ ...c, status: 'Accepted' }));
   renderSchedule();
@@ -259,6 +268,11 @@ acceptScheduleBtn.addEventListener('click', () => {
 
 // ---- Export to Calendar (.ics) ----
 exportCalendarBtn.addEventListener('click', () => {
+  if (currentCourses.length === 0) {
+    showToast('Generate a schedule before exporting.');
+    return;
+  }
+
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
@@ -288,9 +302,12 @@ exportCalendarBtn.addEventListener('click', () => {
 
 // ---- Save to Profile ----
 saveProfileBtn.addEventListener('click', () => {
+  if (currentCourses.length === 0) {
+    showToast('Generate a schedule before saving.');
+    return;
+  }
   localStorage.setItem('savedStudentSchedule', JSON.stringify(currentCourses));
   showToast('Schedule saved to your student profile!');
 });
 
-// Initial render
 renderSchedule();

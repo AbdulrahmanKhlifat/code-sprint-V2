@@ -1,4 +1,3 @@
-const API_BASE_URL = 'http://localhost:5129/api';
 const PAGE_SIZE = 5;
 
 const htmlEl = document.documentElement;
@@ -23,7 +22,6 @@ const toastEl = document.getElementById('toast');
 
 // ---- Schedule Data (starts empty until CSV upload or backend load) ----
 let scheduleData = [];
-
 let currentPage = 1;
 let activeCategoryFilter = 'Schedule';
 let toastTimer = null;
@@ -43,14 +41,11 @@ darkModeToggle.addEventListener('click', () => {
   applyTheme(!htmlEl.classList.contains('dark'));
 });
 
-// ---- Toast Helper ----
 function showToast(message) {
   toastEl.textContent = message;
   toastEl.classList.remove('hidden');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => {
-    toastEl.classList.add('hidden');
-  }, 3200);
+  toastTimer = setTimeout(() => toastEl.classList.add('hidden'), 3500);
 }
 
 // ---- Table Rendering & Pagination ----
@@ -140,7 +135,7 @@ restoreFilterBtn.addEventListener('click', () => {
   renderTable();
 });
 
-// ---- CSV Parsing & Upload ----
+// ---- CSV Parsing & Upload (API_CONTRACT: POST /api/admin/upload/timetable & /catalog) ----
 function formatFileSize(bytes) {
   if (bytes < 1024) return `${bytes} B`;
   const kb = bytes / 1024;
@@ -178,10 +173,7 @@ function parseCsvText(csvText) {
 
   const firstRow = parseCsvLine(lines[0]).map((h) => h.toLowerCase());
   const hasHeader =
-    firstRow.includes('subject') ||
-    firstRow.includes('day') ||
-    firstRow.includes('time') ||
-    firstRow.includes('room');
+    firstRow.some((h) => h.includes('subject') || h.includes('course') || h.includes('day') || h.includes('time'));
 
   const dataLines = hasHeader ? lines.slice(1) : lines;
 
@@ -207,39 +199,55 @@ async function handleCsvFile(file) {
     return;
   }
 
+  const isCatalog = file.name.toLowerCase().includes('catalog');
+  const endpoint = isCatalog ? '/admin/upload/catalog' : '/admin/upload/timetable';
+
   fileNameEl.textContent = file.name;
   fileSizeEl.textContent = formatFileSize(file.size);
   importStatusBadge.classList.remove('hidden');
   importStatusText.textContent = 'Importing...';
 
   try {
+    const formData = new FormData();
+    formData.append('file', file);
+
+    const result = await ApiClient.request(endpoint, {
+      method: 'POST',
+      body: formData,
+    });
+
     const text = await file.text();
     const parsed = parseCsvText(text);
-
     if (parsed.length > 0) {
       scheduleData = parsed;
       currentPage = 1;
       renderTable();
     }
 
-    // Attempt backend upload if endpoint exists
-    try {
-      const formData = new FormData();
-      formData.append('file', file);
-      await fetch(`${API_BASE_URL}/schedule/import`, {
-        method: 'POST',
-        body: formData,
-      });
-    } catch {
-      // Backend import endpoint optional during UI preview
-    }
-
     fileCheckBadge.classList.remove('hidden');
     importStatusText.textContent = 'Imported';
-    showToast(`Imported ${parsed.length || 0} rows from ${file.name}`);
+    const loadedCount = result.sectionsLoaded ?? result.coursesLoaded ?? parsed.length;
+    showToast(`Imported ${loadedCount} entries from ${file.name}`);
+  } catch (err) {
+    fileCheckBadge.classList.add('hidden');
+    importStatusText.textContent = 'Rejected';
+    showToast(err.message || 'CSV upload failed.');
+  }
+}
+
+async function loadActiveDatasets() {
+  if (!ApiClient.getToken()) return;
+  try {
+    const active = await ApiClient.request('/admin/datasets/active', { method: 'GET' });
+    if (active?.timetable?.fileName) {
+      fileNameEl.textContent = active.timetable.fileName;
+      fileSizeEl.textContent = `${active.timetable.sectionCount || 0} sections`;
+      fileCheckBadge.classList.remove('hidden');
+      importStatusBadge.classList.remove('hidden');
+      importStatusText.textContent = 'Imported';
+    }
   } catch {
-    importStatusText.textContent = 'Error';
-    showToast('Could not read the selected CSV file.');
+    // Active dataset check is optional when unauthenticated
   }
 }
 
@@ -268,5 +276,5 @@ dropzone.addEventListener('drop', (e) => {
   handleCsvFile(file);
 });
 
-// Initial render
 renderTable();
+loadActiveDatasets();
