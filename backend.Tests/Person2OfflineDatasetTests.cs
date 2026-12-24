@@ -285,6 +285,13 @@ public class Person2OfflineDatasetTests
         Assert.False(res.OfferManualUpload);
         Assert.NotNull(res.InitialPlan);
         Assert.True(res.InitialPlan!.Courses.Count >= 30);
+
+        // Verify cached official HU PDF document can be streamed back for inline viewing
+        var (pdfStatus, pdfBytes, pdfErr) = await auth.GetCachedOrFreshPlanPdfAsync(res.SessionToken);
+        Assert.Equal(200, pdfStatus);
+        Assert.Null(pdfErr);
+        Assert.NotNull(pdfBytes);
+        Assert.Equal(realPdfBytes.Length, pdfBytes!.Length);
     }
 
     [Fact]

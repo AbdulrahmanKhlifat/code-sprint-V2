@@ -17,8 +17,12 @@ const completedHoursCaption = document.getElementById('completedHoursCaption');
 const confirmContinueBtn = document.getElementById('confirmContinueBtn');
 const toastEl = document.getElementById('toast');
 const huAutoSyncBar = document.getElementById('huAutoSyncBar');
+const huTogglePlanViewBtn = document.getElementById('huTogglePlanViewBtn');
+const huOpenPlanTabBtn = document.getElementById('huOpenPlanTabBtn');
 const huRefreshSessionBtn = document.getElementById('huRefreshSessionBtn');
 const huSyncStatusMsg = document.getElementById('huSyncStatusMsg');
+const huPlanViewerWrap = document.getElementById('huPlanViewerWrap');
+const huPlanPdfFrame = document.getElementById('huPlanPdfFrame');
 const manualUploadFallbackBanner = document.getElementById('manualUploadFallbackBanner');
 const fallbackBannerMessage = document.getElementById('fallbackBannerMessage');
 const fallbackUploadBtn = document.getElementById('fallbackUploadBtn');
@@ -42,6 +46,7 @@ let currentPlan = null;
 let parsedCourses = [];
 let resolvedQuestionIds = [];
 let toastTimer = null;
+let cachedHuPdfBlobUrl = null;
 
 // ---- Dark Mode ----
 function applyTheme(isDark) {
@@ -247,6 +252,74 @@ async function handleOnlineHuPlanResult(res, sourceLabel) {
   return false;
 }
 
+async function fetchOfficialHuPlanPdfBlobUrl(forceReload = false) {
+  if (cachedHuPdfBlobUrl && !forceReload) return cachedHuPdfBlobUrl;
+
+  const huSession = localStorage.getItem('huSessionToken');
+  const token = ApiClient.getToken();
+  if (!huSession && !token) return null;
+
+  const headers = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (huSession) headers['X-Hu-Session'] = huSession;
+
+  const resp = await fetch(`${ApiClient.getBaseUrl()}/hu/my-plan/pdf`, {
+    method: 'GET',
+    headers,
+  });
+  if (!resp.ok) return null;
+
+  const blob = await resp.blob();
+  if (cachedHuPdfBlobUrl) URL.revokeObjectURL(cachedHuPdfBlobUrl);
+  cachedHuPdfBlobUrl = URL.createObjectURL(blob);
+  huOpenPlanTabBtn?.classList.remove('hidden');
+  return cachedHuPdfBlobUrl;
+}
+
+async function openOfficialHuPlanPreview(forceReload = false) {
+  const isAr = isArabicUi();
+  if (!huPlanViewerWrap || !huPlanPdfFrame) return false;
+
+  try {
+    setHuSyncStatus(isAr ? 'جارٍ تحميل صفحة الخطة الرسمية من الجامعة...' : 'Loading official HU plan page...', false);
+    const url = await fetchOfficialHuPlanPdfBlobUrl(forceReload);
+    if (!url) {
+      setHuSyncStatus(
+        isAr ? 'تعذر عرض ملف الخطة الرسمي حالياً — يمكنك رفع ملفك يدوياً أدناه.' : 'Official HU plan PDF is currently unavailable — you can upload manually below.',
+        true
+      );
+      return false;
+    }
+
+    huPlanPdfFrame.src = url;
+    huPlanViewerWrap.classList.remove('hidden');
+    if (huTogglePlanViewBtn) {
+      huTogglePlanViewBtn.textContent = isAr ? 'إخفاء صفحة الخطة الرسمية' : 'Hide Official Plan Page';
+    }
+    setHuSyncStatus('', false);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+huTogglePlanViewBtn?.addEventListener('click', async () => {
+  if (!huPlanViewerWrap) return;
+  const isAr = isArabicUi();
+  const isHidden = huPlanViewerWrap.classList.contains('hidden');
+  if (!isHidden) {
+    huPlanViewerWrap.classList.add('hidden');
+    huTogglePlanViewBtn.textContent = isAr ? 'عرض صفحة الخطة الرسمية' : 'View Official Plan Page';
+    return;
+  }
+  await openOfficialHuPlanPreview(false);
+});
+
+huOpenPlanTabBtn?.addEventListener('click', async () => {
+  const url = await fetchOfficialHuPlanPdfBlobUrl(false);
+  if (url) window.open(url, '_blank', 'noopener,noreferrer');
+});
+
 huRefreshSessionBtn?.addEventListener('click', async () => {
   const huSession = localStorage.getItem('huSessionToken');
   if (!huSession && !ApiClient.getToken()) return;
@@ -260,7 +333,10 @@ huRefreshSessionBtn?.addEventListener('click', async () => {
       method: 'POST',
       headers,
     });
-    await handleOnlineHuPlanResult(res, 'HU Online Study Plan');
+    const ok = await handleOnlineHuPlanResult(res, 'HU Online Study Plan');
+    if (ok) {
+      await openOfficialHuPlanPreview(true);
+    }
   } catch (err) {
     const payload = err?.payload;
     const msg = isAr
@@ -590,6 +666,9 @@ async function loadExistingPlan() {
         uploadedBadge.classList.remove('hidden');
         fileBarStatus.textContent = 'File processed successfully';
         populatePlanData(plan);
+        if (huSession) {
+          openOfficialHuPlanPreview(false);
+        }
         return;
       }
     } catch {
@@ -607,6 +686,9 @@ async function loadExistingPlan() {
         uploadedBadge.classList.remove('hidden');
         fileBarStatus.textContent = 'Fetched & parsed online successfully';
         populatePlanData(cachedHuPlan);
+        if (huSession) {
+          openOfficialHuPlanPreview(false);
+        }
         return;
       }
     } catch {
@@ -621,7 +703,10 @@ async function loadExistingPlan() {
         headers: { 'X-Hu-Session': huSession },
       });
       const loaded = await handleOnlineHuPlanResult(res, 'HU Online Study Plan');
-      if (loaded) return;
+      if (loaded) {
+        openOfficialHuPlanPreview(false);
+        return;
+      }
     } catch (err) {
       const isAr = isArabicUi();
       const msg = isAr

@@ -113,6 +113,34 @@ public class HuPortalController : ControllerBase
     }
 
     /// <summary>
+    /// Streams the official HU Academic Plan PDF (fetched from HU's AcademicPlanLink) for the
+    /// authenticated student to view directly in the page alongside their parsed courses.
+    /// Admins/advisors are blocked (403) and no raw HU URL or student number is exposed.
+    /// </summary>
+    [HttpGet("my-plan/pdf")]
+    public async Task<IActionResult> GetMyPlanPdf(
+        [FromHeader(Name = "X-Hu-Session")] string? sessionToken,
+        CancellationToken ct)
+    {
+        if (IsForbiddenRoleForStudentData())
+            return ForbiddenAdminPrivacy();
+
+        Guid? studentId = User.TryGetUserId(out var uid) ? uid : null;
+        var (status, pdfBytes, err) = await _huAuth.GetCachedOrFreshPlanPdfAsync(sessionToken, ct, studentId);
+        if (status != 200 || pdfBytes is null)
+        {
+            return StatusCode(status, new ApiErrorResponse(new ApiErrorBody(
+                "HU_PLAN_PDF_UNAVAILABLE",
+                err ?? "Official HU study plan PDF is unavailable.",
+                "ملف الخطة الدراسية الرسمي من بوابة الجامعة غير متاح حالياً.",
+                [])));
+        }
+
+        Response.Headers["Content-Disposition"] = "inline; filename=\"hu-academic-plan.pdf\"";
+        return File(pdfBytes, "application/pdf");
+    }
+
+    /// <summary>
     /// Fetches available courses in plan for the logged-in student using their stored encrypted FooterKey.
     /// </summary>
     [HttpGet("available-courses")]

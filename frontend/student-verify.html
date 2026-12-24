@@ -141,7 +141,7 @@
         </div>
       </section>
 
-      <!-- Auto-Linked HU Online Sync Strip (shown automatically for HU-verified students; zero manual inputs) -->
+      <!-- Auto-Linked HU Online Sync & Live Plan Viewer (shown automatically for HU-verified students; zero manual inputs) -->
       <section id="huAutoSyncBar" class="sf-card hu-sync-card hidden" aria-label="HU Portal Auto Sync">
         <div class="hu-sync-header" style="margin-bottom:0;">
           <div>
@@ -150,11 +150,22 @@
               Your Student Number and session key are captured automatically from the HU portal response — no manual entry needed.
             </p>
           </div>
-          <button type="button" id="huRefreshSessionBtn" class="btn-teal-solid" data-i18n="sv_hu_refresh">
-            Refresh from HU Portal
-          </button>
+          <div class="hu-sync-actions-group">
+            <button type="button" id="huTogglePlanViewBtn" class="btn-outline" data-i18n="sv_hu_view_plan">
+              View Official Plan Page
+            </button>
+            <button type="button" id="huOpenPlanTabBtn" class="btn-outline hidden" data-i18n="sv_hu_open_tab">
+              Open in New Tab
+            </button>
+            <button type="button" id="huRefreshSessionBtn" class="btn-teal-solid" data-i18n="sv_hu_refresh">
+              Refresh from HU Portal
+            </button>
+          </div>
         </div>
         <p id="huSyncStatusMsg" class="hu-sync-status hidden" role="status"></p>
+        <div id="huPlanViewerWrap" class="hu-pdf-viewer-wrap hidden">
+          <iframe id="huPlanPdfFrame" class="hu-pdf-frame" title="Official HU Academic Plan"></iframe>
+        </div>
       </section>
 
       <!-- Fallback Banner: shown whenever the online plan does not appear -->

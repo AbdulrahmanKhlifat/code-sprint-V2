@@ -27,6 +27,11 @@ public interface IHuStudentAuthService
         CancellationToken ct = default,
         Guid? studentId = null);
 
+    Task<(int StatusCode, byte[]? PdfBytes, string? ErrorMessage)> GetCachedOrFreshPlanPdfAsync(
+        string? sessionToken,
+        CancellationToken ct = default,
+        Guid? studentId = null);
+
     Task<(int StatusCode, HuAvailableCoursesResponseDto Response)> GetAvailableCoursesAsync(
         string? sessionToken,
         CancellationToken ct = default,
@@ -164,10 +169,12 @@ public class HuStudentAuthService : IHuStudentAuthService
 
         // 1. Fetch & parse the online academic progress PDF using the plaintext Footer key BEFORE encryption
         ParsedPlanResponseDto? initialPlan = null;
+        byte[]? fetchedPdfBytes = null;
         var activeCatalog = await TryGetActiveCatalogCodesAsync(ct);
         var (pdfOk, pdfBytes, _) = await _huPortal.DownloadAcademicPlanPdfAsync(stdNo, plaintextFooter, ct);
         if (pdfOk && pdfBytes is not null)
         {
+            fetchedPdfBytes = pdfBytes;
             var piiContext = new PiiRedactionContext(
                 StudentName: pending.DisplayName,
                 UniversityNumber: stdNo);
@@ -200,6 +207,7 @@ public class HuStudentAuthService : IHuStudentAuthService
             PasswordSalt: pending.PasswordSalt,
             EncryptedFooterKey: encryptedFooter,
             CachedPlan: hasParsedCourses ? initialPlan : null,
+            CachedPdfBytes: fetchedPdfBytes,
             RegisteredAt: DateTime.UtcNow);
 
         _accountsByStdNo[stdNo] = account;
@@ -333,7 +341,11 @@ public class HuStudentAuthService : IHuStudentAuthService
             parsed = persisted;
         }
 
-        _accountsByStdNo[account.StudentNumber] = account with { CachedPlan = parsed };
+        _accountsByStdNo[account.StudentNumber] = account with
+        {
+            CachedPlan = parsed,
+            CachedPdfBytes = pdfBytes
+        };
 
         return (200, new HuSyncPlanResponseDto(
             Success: true,
@@ -343,6 +355,32 @@ public class HuStudentAuthService : IHuStudentAuthService
             Message: "Academic plan refreshed from HU portal and cached.",
             MessageAr: "تم تحديث الخطة الدراسية من بوابة الجامعة بنجاح.",
             OfferManualUpload: false));
+    }
+
+    public async Task<(int StatusCode, byte[]? PdfBytes, string? ErrorMessage)> GetCachedOrFreshPlanPdfAsync(
+        string? sessionToken,
+        CancellationToken ct = default,
+        Guid? studentId = null)
+    {
+        if (!TryGetAccountBySessionOrStudentId(sessionToken, studentId, out var account))
+        {
+            return (401, null, "Invalid or missing HU student session.");
+        }
+
+        if (account!.CachedPdfBytes is { Length: > 0 })
+        {
+            return (200, account.CachedPdfBytes, null);
+        }
+
+        var footerKey = DecryptSecret(account.EncryptedFooterKey);
+        var (ok, pdfBytes, err) = await _huPortal.DownloadAcademicPlanPdfAsync(account.StudentNumber, footerKey, ct);
+        if (!ok || pdfBytes is null)
+        {
+            return (502, null, err ?? "Failed to fetch official HU academic plan PDF.");
+        }
+
+        _accountsByStdNo[account.StudentNumber] = account with { CachedPdfBytes = pdfBytes };
+        return (200, pdfBytes, null);
     }
 
     public async Task<(int StatusCode, HuAvailableCoursesResponseDto Response)> GetAvailableCoursesAsync(
@@ -572,5 +610,6 @@ public class HuStudentAuthService : IHuStudentAuthService
         byte[] PasswordSalt,
         string EncryptedFooterKey,
         ParsedPlanResponseDto? CachedPlan,
+        byte[]? CachedPdfBytes,
         DateTime RegisteredAt);
 }

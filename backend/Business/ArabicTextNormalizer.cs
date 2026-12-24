@@ -120,13 +120,14 @@ public static partial class ArabicTextNormalizer
             return (trimmed.Equals("WF", StringComparison.OrdinalIgnoreCase) ? "WF" : "W", "withdrawn");
         }
 
-        // Failed / Denied / No Credit symbols (Z, U, NC, NP)
-        if (trimmed.Equals("Z", StringComparison.OrdinalIgnoreCase) ||
+        // Failed / Denied / No Credit symbols (Z, U, NC, NP, محروم)
+        if (arNorm.Contains("محروم") || arNorm.Contains("حرمان") ||
+            trimmed.Equals("Z", StringComparison.OrdinalIgnoreCase) ||
             trimmed.Equals("U", StringComparison.OrdinalIgnoreCase) ||
             trimmed.Equals("NC", StringComparison.OrdinalIgnoreCase) ||
             trimmed.Equals("NP", StringComparison.OrdinalIgnoreCase))
         {
-            return (trimmed.ToUpperInvariant(), "failed");
+            return (arNorm.Contains("محروم") || arNorm.Contains("حرمان") ? "Z" : trimmed.ToUpperInvariant(), "failed");
         }
 
         // Incomplete

@@ -210,8 +210,30 @@ public partial class PlanParserService : IPlanParserService
         PiiRedactionContext? piiContext = null,
         IReadOnlySet<string>? catalogCodes = null)
     {
-        var extracted = ExtractTextFromPdf(pdfBytes);
-        return ParseExtractedText(extracted, piiContext, catalogCodes);
+        var contentOrderText = ExtractTextFromPdf(pdfBytes);
+        var contentOrderPlan = ParseExtractedText(contentOrderText, piiContext, catalogCodes);
+
+        // Real Oracle Reports PDFs (e.g. live HU rwservlet academic progress reports) emit PDF objects
+        // column-by-column (e.g. pairs of course codes first, then names/grades separately at matching Y coords).
+        // When a dual-column report is detected, also run spatial 2-column (X, Y) reconstruction and select
+        // the richer parse so both simulated reports and live HU rwservlet PDFs parse at full accuracy.
+        var normalizedContentCheck = ArabicTextNormalizer.NormalizeDigits(contentOrderText);
+        if (AdjacentReportCodesRegex().IsMatch(normalizedContentCheck) || contentOrderPlan.Courses.Count < 6)
+        {
+            var spatialText = ExtractSpatialDualColumnText(pdfBytes);
+            if (!string.IsNullOrWhiteSpace(spatialText))
+            {
+                var spatialPlan = ParseExtractedText(spatialText, piiContext, catalogCodes);
+                if (spatialPlan.Courses.Count > contentOrderPlan.Courses.Count ||
+                    (spatialPlan.Courses.Count == contentOrderPlan.Courses.Count &&
+                     spatialPlan.PrintedGpa.HasValue && !contentOrderPlan.PrintedGpa.HasValue))
+                {
+                    return spatialPlan;
+                }
+            }
+        }
+
+        return contentOrderPlan;
     }
 
     public ParsedPlanResponseDto ParseExtractedText(
@@ -457,11 +479,11 @@ public partial class PlanParserService : IPlanParserService
 
             var tokens = segment.Split(' ', StringSplitOptions.RemoveEmptyEntries);
 
-            var hasTermYear = tokens.Any(t => Regex.IsMatch(t, @"^202\d$")) ||
+            var hasTermYear = tokens.Any(t => AcademicYearTokenRegex().IsMatch(t)) ||
                               tokens.Any(t =>
                               {
-                                  var n = ArabicTextNormalizer.NormalizeArabic(t);
-                                  return n is "الاول" or "الثاني" or "الصيفي";
+                                  var n = ArabicTextNormalizer.NormalizeArabic(t).ToLowerInvariant();
+                                  return n is "الاول" or "اول" or "الثاني" or "ثاني" or "الصيفي" or "صيفي" or "first" or "second" or "summer";
                               });
 
             int? credits = null;
@@ -473,10 +495,10 @@ public partial class PlanParserService : IPlanParserService
             for (var idx = tokens.Length - 1; idx >= 0; idx--)
             {
                 var tok = tokens[idx];
-                var normTok = ArabicTextNormalizer.NormalizeArabic(tok);
+                var normTok = ArabicTextNormalizer.NormalizeArabic(tok).ToLowerInvariant();
 
-                if (Regex.IsMatch(tok, @"^202\d$")) continue;
-                if (normTok is "الاول" or "الثاني" or "الصيفي" or "$$") continue;
+                if (AcademicYearTokenRegex().IsMatch(tok)) continue;
+                if (normTok is "الاول" or "اول" or "الثاني" or "ثاني" or "الصيفي" or "صيفي" or "first" or "second" or "summer" or "$$" or "-" or "/") continue;
 
                 if (grade is null)
                 {
@@ -687,6 +709,196 @@ public partial class PlanParserService : IPlanParserService
             lines.Add(string.Join(' ', currentLineTokens));
 
         return string.Join('\n', lines);
+    }
+
+    /// <summary>
+    /// Spatial 2-column (X, Y) PDF extractor for live HU Oracle Reports (rwservlet) PDFs where
+    /// the PDF content stream emits fields column-by-column rather than row-by-row.
+    /// Groups letters into bounded cells, preserves full-width headers/summaries, splits the
+    /// body cleanly into Right (first in RTL) and Left columns, and sorts each Y-row right-to-left.
+    /// </summary>
+    private static string ExtractSpatialDualColumnText(byte[] pdfBytes)
+    {
+        var sb = new StringBuilder();
+        using var document = PdfDocument.Open(pdfBytes);
+
+        foreach (var page in document.GetPages())
+        {
+            var cells = ExtractPositionedCells(page);
+            if (cells.Count == 0) continue;
+
+            // Detect where the 2-column course table starts (topmost ":المتطلب" or 7-10 digit course code)
+            var bodyMarkers = cells
+                .Where(c => c.Text.Contains("المتطلب") || StandaloneReportCodeRegex().IsMatch(ArabicTextNormalizer.NormalizeDigits(c.Text)))
+                .ToList();
+
+            var firstBodyY = bodyMarkers.Count > 0
+                ? bodyMarkers.Max(c => c.Top)
+                : page.Height * 0.80;
+
+            // Detect "المواد المدروسة من خارج الخطة" cutoff if present on this page
+            var outsidePlanCell = cells.FirstOrDefault(c =>
+            {
+                var n = ArabicTextNormalizer.NormalizeArabic(c.Text);
+                return n.Contains("خارج") && n.Contains("الخطه");
+            });
+            var stopBelowY = outsidePlanCell is not null ? outsidePlanCell.Bottom - 2.0 : double.NegativeInfinity;
+
+            // 1. Header lines (above firstBodyY) grouped by Y, sorted top-to-bottom, right-to-left
+            var headerCells = cells.Where(c => c.Bottom > firstBodyY + 4.0).ToList();
+            EmitRtlRows(sb, headerCells);
+
+            // 2. Body cells (between firstBodyY and stopBelowY)
+            var bodyCells = cells
+                .Where(c => c.Bottom <= firstBodyY + 4.0 && c.Bottom > stopBelowY)
+                .ToList();
+
+            // Preserve full-width requirement-bucket header rows ("المتطلب: ... عدد الساعات ...") before 2-column split
+            var bucketYs = bodyCells
+                .Where(c => c.Text.Contains("المتطلب"))
+                .Select(c => c.Bottom)
+                .ToList();
+
+            var bucketBannerCells = bodyCells
+                .Where(c => bucketYs.Any(by => Math.Abs(c.Bottom - by) <= 4.5))
+                .ToList();
+            EmitRtlRows(sb, bucketBannerCells);
+
+            var courseBodyCells = bodyCells
+                .Where(c => !bucketYs.Any(by => Math.Abs(c.Bottom - by) <= 4.5))
+                .ToList();
+
+            // Determine exact vertical split between Right and Left columns using 7-10 digit course codes
+            var pageMid = page.Width / 2.0;
+            var codeCells = courseBodyCells
+                .Where(c => StandaloneReportCodeRegex().IsMatch(ArabicTextNormalizer.NormalizeDigits(c.Text)))
+                .ToList();
+
+            var leftCodes = codeCells.Where(c => c.CenterX < pageMid + 25.0).ToList();
+            var rightCodes = codeCells.Where(c => c.CenterX >= pageMid + 25.0).ToList();
+
+            var splitX = (leftCodes.Count > 0 && rightCodes.Count > 0)
+                ? Math.Clamp(leftCodes.Max(c => c.Right) + 4.0, page.Width * 0.42, page.Width * 0.58)
+                : pageMid;
+
+            var rightColCells = courseBodyCells.Where(c => c.CenterX >= splitX).ToList();
+            var leftColCells = courseBodyCells.Where(c => c.CenterX < splitX).ToList();
+
+            // RTL dual-column reading order: Right column first (top-to-bottom), then Left column
+            EmitRtlRows(sb, rightColCells);
+            EmitRtlRows(sb, leftColCells);
+
+            if (outsidePlanCell is not null)
+            {
+                sb.AppendLine(outsidePlanCell.Text);
+            }
+        }
+
+        return sb.ToString();
+    }
+
+    private static List<PdfCell> ExtractPositionedCells(UglyToad.PdfPig.Content.Page page)
+    {
+        var letters = page.Letters;
+        var cells = new List<PdfCell>();
+        if (letters.Count == 0) return cells;
+
+        var currentText = new StringBuilder();
+        double minLeft = double.MaxValue, maxRight = double.MinValue;
+        double minBottom = double.MaxValue, maxTop = double.MinValue;
+        UglyToad.PdfPig.Content.Letter? prev = null;
+
+        void Flush()
+        {
+            if (currentText.Length == 0) return;
+            var raw = currentText.ToString().Trim();
+            currentText.Clear();
+            if (raw.Length > 0)
+            {
+                var normalized = NormalizePdfWord(raw);
+                if (raw.Any(c => (c >= '\uFB50' && c <= '\uFDFF') || (c >= '\uFE70' && c <= '\uFEFF')) &&
+                    normalized.Contains(' '))
+                {
+                    var words = normalized.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                    Array.Reverse(words);
+                    normalized = string.Join(' ', words);
+                }
+                cells.Add(new PdfCell(normalized, minLeft, maxRight, minBottom, maxTop));
+            }
+            minLeft = double.MaxValue;
+            maxRight = double.MinValue;
+            minBottom = double.MaxValue;
+            maxTop = double.MinValue;
+        }
+
+        foreach (var letter in letters)
+        {
+            if (prev is not null)
+            {
+                var dy = Math.Abs(letter.BoundingBox.Bottom - prev.BoundingBox.Bottom);
+                var dx = Math.Min(
+                    Math.Abs(letter.BoundingBox.Left - prev.BoundingBox.Right),
+                    Math.Abs(prev.BoundingBox.Left - letter.BoundingBox.Right));
+
+                if (dy > 3.5 || dx > 3.5)
+                {
+                    Flush();
+                }
+            }
+
+            currentText.Append(letter.Value);
+            minLeft = Math.Min(minLeft, letter.BoundingBox.Left);
+            maxRight = Math.Max(maxRight, letter.BoundingBox.Right);
+            minBottom = Math.Min(minBottom, letter.BoundingBox.Bottom);
+            maxTop = Math.Max(maxTop, letter.BoundingBox.Top);
+            prev = letter;
+        }
+
+        Flush();
+        return cells;
+    }
+
+    private static void EmitRtlRows(StringBuilder sb, List<PdfCell> cells)
+    {
+        if (cells.Count == 0) return;
+
+        var rows = new List<(double AvgY, List<PdfCell> Cells)>();
+        foreach (var cell in cells.OrderByDescending(c => c.Bottom))
+        {
+            var matchedIndex = -1;
+            for (var i = 0; i < rows.Count; i++)
+            {
+                if (Math.Abs(rows[i].AvgY - cell.Bottom) <= 4.5)
+                {
+                    matchedIndex = i;
+                    break;
+                }
+            }
+
+            if (matchedIndex >= 0)
+            {
+                var row = rows[matchedIndex];
+                row.Cells.Add(cell);
+                rows[matchedIndex] = (row.Cells.Average(c => c.Bottom), row.Cells);
+            }
+            else
+            {
+                rows.Add((cell.Bottom, [cell]));
+            }
+        }
+
+        foreach (var (_, rowCells) in rows.OrderByDescending(r => r.AvgY))
+        {
+            var ordered = rowCells
+                .OrderByDescending(c => c.Right)
+                .Select(c => c.Text);
+            sb.AppendLine(string.Join(' ', ordered));
+        }
+    }
+
+    private sealed record PdfCell(string Text, double Left, double Right, double Bottom, double Top)
+    {
+        public double CenterX => (Left + Right) / 2.0;
     }
 
     private static bool IsArabicOrGradeSign(char ch) =>
@@ -944,6 +1156,15 @@ public partial class PlanParserService : IPlanParserService
 
     [GeneratedRegex(@"\b[1-9]\d{6,9}\b")]
     private static partial Regex ReportCourseCodeRegex();
+
+    [GeneratedRegex(@"^[1-9]\d{6,9}$")]
+    private static partial Regex StandaloneReportCodeRegex();
+
+    [GeneratedRegex(@"\b[1-9]\d{6,9}\s+[1-9]\d{6,9}\b")]
+    private static partial Regex AdjacentReportCodesRegex();
+
+    [GeneratedRegex(@"^(?:19|20)\d{2}(?:[/\-](?:19|20)\d{2})?$")]
+    private static partial Regex AcademicYearTokenRegex();
 
     [GeneratedRegex(@"مك\s+\d{7,10}")]
     private static partial Regex EquivalentCodeRegex();

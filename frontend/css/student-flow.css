@@ -664,6 +664,28 @@ html[dir='rtl'] .sf-table th {
   margin-bottom: 14px;
 }
 
+.hu-sync-actions-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.hu-pdf-viewer-wrap {
+  margin-top: 14px;
+  border: 1px solid var(--sf-divider);
+  border-radius: 12px;
+  overflow: hidden;
+  background-color: var(--sf-surface-subtle);
+}
+
+.hu-pdf-frame {
+  width: 100%;
+  height: 520px;
+  border: 0;
+  display: block;
+}
+
 .hu-sync-form {
   display: flex;
   flex-wrap: wrap;

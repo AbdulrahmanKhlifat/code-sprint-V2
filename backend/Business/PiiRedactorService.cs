@@ -56,6 +56,7 @@ public partial class PiiRedactorService : IPiiRedactorService
         sanitized = ReplacePattern(sanitized, LabeledStudentNameRegex(), "$1 [STUDENT_NAME_REDACTED]", ref stripped);
         sanitized = ReplacePattern(sanitized, HyphenatedStudentIdRegex(), "[STUDENT_ID_REDACTED]", ref stripped);
         sanitized = ReplacePattern(sanitized, ReversedArabicStudentNameRegex(), "[STUDENT_NAME_REDACTED] $1", ref stripped);
+        sanitized = ReplacePattern(sanitized, PostRedactedIdArabicNameRegex(), "[STUDENT_ID_REDACTED] [STUDENT_NAME_REDACTED]", ref stripped);
 
         // 2. Redact explicit known PII from authenticated student context (ASCII + Arabic-Indic digit variants)
         if (context is not null)
@@ -172,6 +173,9 @@ public partial class PiiRedactorService : IPiiRedactorService
 
     [GeneratedRegex(@"(?m)^[\d\u0660-\u0669]{7}\s+[\u0621-\u064A]+(?:\s+[\u0621-\u064A]+){1,4}")]
     private static partial Regex StandaloneSevenDigitStudentLineRegex();
+
+    [GeneratedRegex(@"\[STUDENT_ID_REDACTED\]\s+(?!حالة|التخصص|المعدل|عدد|سنة|الدرجة|الصفحة|التاريخ)[\u0621-\u064A]+(?:\s+(?!حالة|التخصص|المعدل|عدد|سنة|الدرجة|الصفحة|التاريخ)[\u0621-\u064A]+){1,4}")]
+    private static partial Regex PostRedactedIdArabicNameRegex();
 
     [GeneratedRegex(@"(?im)((?:student\s*(?:id|no|number)|university\s*(?:id|no|number)|الرقم\s*الجامعي|رقم\s*الطالب|مقرلا\s*يعماجلا|الرقم\s*الوطني)\s*[:：\-]\s*)([\d\u0660-\u0669]{4,12}(?:-[\d\u0660-\u0669]{3,6})?)", RegexOptions.IgnoreCase)]
     private static partial Regex LabeledStudentIdRegex();
