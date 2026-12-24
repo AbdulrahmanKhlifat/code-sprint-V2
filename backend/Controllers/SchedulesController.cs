@@ -12,11 +12,39 @@ public class SchedulesController : ControllerBase
 {
     private readonly StudentResourceService _resourceService;
     private readonly RulesEngineService _rulesEngine;
+    private readonly ScheduleGeneratorService _scheduleGenerator;
 
-    public SchedulesController(StudentResourceService resourceService, RulesEngineService rulesEngine)
+    public SchedulesController(
+        StudentResourceService resourceService,
+        RulesEngineService rulesEngine,
+        ScheduleGeneratorService scheduleGenerator)
     {
         _resourceService = resourceService;
         _rulesEngine = rulesEngine;
+        _scheduleGenerator = scheduleGenerator;
+    }
+
+    /// <summary>
+    /// J4 "Build My Schedule" endpoint: deterministic up-to-3 schedule generator with S3 isolation & J2 confirmed-plan gate.
+    /// </summary>
+    [HttpPost("/api/plans/{planId:guid}/schedules/generate")]
+    public async Task<IActionResult> GenerateSchedules(Guid planId, [FromBody] GenerateScheduleRequest request)
+    {
+        if (!User.TryGetUserId(out var userId))
+        {
+            return Unauthorized();
+        }
+
+        var result = await _scheduleGenerator.GenerateForStudentAsync(planId, userId, request);
+
+        return result.Status switch
+        {
+            EligibilityAccessStatus.Ok => Ok(result.Data),
+            EligibilityAccessStatus.NotFound => NotFound(result.Error),
+            EligibilityAccessStatus.Forbidden => StatusCode(StatusCodes.Status403Forbidden, result.Error),
+            EligibilityAccessStatus.PlanNotConfirmed => Conflict(result.Error),
+            _ => StatusCode(StatusCodes.Status500InternalServerError)
+        };
     }
 
     /// <summary>

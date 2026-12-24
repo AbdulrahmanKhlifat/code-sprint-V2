@@ -30,6 +30,13 @@ builder.Services.AddScoped<CsvLoaderService>();
 builder.Services.AddScoped(sp => new RulesEngineService(
     sp.GetRequiredService<AppDbContext>(),
     sp.GetRequiredService<IWebHostEnvironment>()));
+builder.Services.AddScoped(sp => new EligibilityService(
+    sp.GetRequiredService<AppDbContext>(),
+    sp.GetRequiredService<RulesEngineService>()));
+builder.Services.AddScoped(sp => new ScheduleGeneratorService(
+    sp.GetRequiredService<AppDbContext>(),
+    sp.GetRequiredService<EligibilityService>(),
+    sp.GetRequiredService<RulesEngineService>()));
 
 builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
