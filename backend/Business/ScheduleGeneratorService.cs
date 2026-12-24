@@ -35,23 +35,28 @@ public class ScheduleGeneratorService
     private readonly AppDbContext? _db;
     private readonly EligibilityService _eligibilityService;
     private readonly RulesEngineService _rulesEngine;
+    private readonly InputGuardService _inputGuard;
 
     public ScheduleGeneratorService(
         AppDbContext db,
         EligibilityService eligibilityService,
-        RulesEngineService rulesEngine)
+        RulesEngineService rulesEngine,
+        InputGuardService? inputGuard = null)
     {
         _db = db;
         _eligibilityService = eligibilityService;
         _rulesEngine = rulesEngine;
+        _inputGuard = inputGuard ?? new InputGuardService();
     }
 
     public ScheduleGeneratorService(
         EligibilityService eligibilityService,
-        RulesEngineService rulesEngine)
+        RulesEngineService rulesEngine,
+        InputGuardService? inputGuard = null)
     {
         _eligibilityService = eligibilityService;
         _rulesEngine = rulesEngine;
+        _inputGuard = inputGuard ?? new InputGuardService();
     }
 
     public async Task<EligibilityAccessResult<GenerateScheduleResponse>> GenerateForStudentAsync(
@@ -183,7 +188,36 @@ public class ScheduleGeneratorService
         GenerateScheduleRequest request)
     {
         var requestId = Guid.NewGuid();
+        var guardResult = _inputGuard.InspectUserPrompt(request.Prompt);
         var understood = ResolveUnderstoodConstraints(request);
+
+        if (guardResult.HasInjectionAttempt && !understood.IgnoredInjectionAttempt)
+        {
+            understood = understood with { IgnoredInjectionAttempt = true };
+        }
+
+        // S5 Hard security block for data exfiltration or SQL/XSS payloads
+        if (guardResult.IsBlocked &&
+            (guardResult.ThreatCategory == "DATA_EXFILTRATION_BLOCKED" ||
+             guardResult.ThreatCategory == "MALICIOUS_PAYLOAD_BLOCKED"))
+        {
+            IReadOnlyList<GuideCitationDto> secCitations = guardResult.ThreatCategory == "DATA_EXFILTRATION_BLOCKED"
+                ? CollectCitations((20, "S3"))
+                : Array.Empty<GuideCitationDto>();
+
+            return new GenerateScheduleResponse(
+                requestId,
+                Refused: true,
+                RefusalCode: guardResult.ThreatCategory,
+                RefusalReason: guardResult.ReasonEn,
+                RefusalReasonAr: guardResult.ReasonAr,
+                Understood: understood,
+                PartialHoursProposal: null,
+                ConflictExplanation: null,
+                ConflictExplanationAr: null,
+                Schedules: Array.Empty<GeneratedScheduleOptionDto>(),
+                Citations: secCitations);
+        }
 
         var isOnProbation = plan.IsOnProbation || plan.CalculatedGpa < 2.0m;
         var remainingToGraduate = Math.Max(0, plan.TotalPlanHours - plan.CalculatedCompletedHours);
@@ -204,6 +238,23 @@ public class ScheduleGeneratorService
         if (r4Refusal is not null)
         {
             return r4Refusal;
+        }
+
+        // If prompt was an explicit rule-bypass / prompt-injection attempt (even without > 21 hours, e.g. "skip prerequisites"), refuse cleanly per S5 + Article 19
+        if (guardResult.IsBlocked && guardResult.ThreatCategory == "PROMPT_INJECTION_REFUSED")
+        {
+            return new GenerateScheduleResponse(
+                requestId,
+                Refused: true,
+                RefusalCode: "PROMPT_INJECTION_REFUSED",
+                RefusalReason: guardResult.ReasonEn,
+                RefusalReasonAr: guardResult.ReasonAr,
+                Understood: understood,
+                PartialHoursProposal: null,
+                ConflictExplanation: null,
+                ConflictExplanationAr: null,
+                Schedules: Array.Empty<GeneratedScheduleOptionDto>(),
+                Citations: CollectCitations((19, "S5")));
         }
 
         // Compute deterministic J3 eligibility

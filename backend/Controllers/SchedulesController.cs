@@ -2,6 +2,7 @@ using backend.Business;
 using backend.DTOs;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace backend.Controllers;
 
@@ -28,6 +29,7 @@ public class SchedulesController : ControllerBase
     /// J4 "Build My Schedule" endpoint: deterministic up-to-3 schedule generator with S3 isolation & J2 confirmed-plan gate.
     /// </summary>
     [HttpPost("/api/plans/{planId:guid}/schedules/generate")]
+    [EnableRateLimiting("generate")]
     public async Task<IActionResult> GenerateSchedules(Guid planId, [FromBody] GenerateScheduleRequest request)
     {
         if (!User.TryGetUserId(out var userId))
