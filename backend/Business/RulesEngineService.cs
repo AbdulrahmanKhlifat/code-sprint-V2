@@ -564,6 +564,16 @@ public class RulesEngineService
         return TimeOnly.TryParseExact(rawTime.Trim(), formats, CultureInfo.InvariantCulture, DateTimeStyles.None, out time);
     }
 
+    public GuideCitationDto? GetGuideCitation(int articleNumber, string? ruleCode = null)
+    {
+        if (_articleQuotes.TryGetValue(articleNumber, out var quoteInfo))
+        {
+            return new GuideCitationDto(articleNumber, quoteInfo.Page, quoteInfo.VerbatimQuote, ruleCode);
+        }
+
+        return null;
+    }
+
     private RuleViolationDto CreateViolation(string ruleCode, int articleNumber, string message, string messageAr)
     {
         if (_articleQuotes.TryGetValue(articleNumber, out var quoteInfo))
