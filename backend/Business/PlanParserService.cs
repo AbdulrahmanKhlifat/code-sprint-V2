@@ -506,9 +506,15 @@ public partial class PlanParserService : IPlanParserService
             if (grade is null && !hasTermYear)
                 continue;
 
+            var cleanName = nameTokens.Count > 0 ? string.Join(' ', nameTokens) : rawCode;
+            if (cleanName.Length > 140)
+            {
+                cleanName = cleanName[..140].Trim();
+            }
+
             results.Add(new RawCourseAttempt(
                 RawCode: rawCode,
-                CourseName: nameTokens.Count > 0 ? string.Join(' ', nameTokens) : rawCode,
+                CourseName: cleanName,
                 Credits: credits ?? 3,
                 Grade: grade,
                 Status: status,

@@ -91,12 +91,13 @@ public class HuPortalController : ControllerBase
         if (IsForbiddenRoleForStudentData())
             return ForbiddenAdminPrivacy();
 
-        var (status, response) = await _huAuth.GetOrRefreshPlanAsync(sessionToken ?? string.Empty, forceRefresh: false, ct);
+        Guid? studentId = User.TryGetUserId(out var uid) ? uid : null;
+        var (status, response) = await _huAuth.GetOrRefreshPlanAsync(sessionToken, forceRefresh: false, ct, studentId);
         return StatusCode(status, response);
     }
 
     /// <summary>
-    /// Explicitly refreshes the logged-in student's academic plan from HU using their encrypted FooterKey.
+    /// Explicitly refreshes the logged-in student's academic plan from HU using their auto-captured StudentNumber & encrypted FooterKey.
     /// </summary>
     [HttpPost("my-plan/refresh")]
     public async Task<IActionResult> RefreshMyPlan(
@@ -106,7 +107,8 @@ public class HuPortalController : ControllerBase
         if (IsForbiddenRoleForStudentData())
             return ForbiddenAdminPrivacy();
 
-        var (status, response) = await _huAuth.GetOrRefreshPlanAsync(sessionToken ?? string.Empty, forceRefresh: true, ct);
+        Guid? studentId = User.TryGetUserId(out var uid) ? uid : null;
+        var (status, response) = await _huAuth.GetOrRefreshPlanAsync(sessionToken, forceRefresh: true, ct, studentId);
         return StatusCode(status, response);
     }
 
@@ -121,27 +123,30 @@ public class HuPortalController : ControllerBase
         if (IsForbiddenRoleForStudentData())
             return ForbiddenAdminPrivacy();
 
-        var (status, response) = await _huAuth.GetAvailableCoursesAsync(sessionToken ?? string.Empty, ct);
+        Guid? studentId = User.TryGetUserId(out var uid) ? uid : null;
+        var (status, response) = await _huAuth.GetAvailableCoursesAsync(sessionToken, ct, studentId);
         return StatusCode(status, response);
     }
 
     // =========================================================================
-    // DIRECT STATELESS SYNC (Optional utility if caller already holds a FooterKey)
+    // DIRECT / AUTO-SESSION SYNC
     // =========================================================================
 
     [HttpPost("sync-plan")]
-    public async Task<IActionResult> SyncAcademicPlanDirect([FromBody] HuSessionRequestDto req, CancellationToken ct)
+    public async Task<IActionResult> SyncAcademicPlanDirect(
+        [FromBody] HuSessionRequestDto? req,
+        [FromHeader(Name = "X-Hu-Session")] string? sessionToken,
+        CancellationToken ct)
     {
         if (IsForbiddenRoleForStudentData())
             return ForbiddenAdminPrivacy();
 
-        if (string.IsNullOrWhiteSpace(req.StudentNumber) || string.IsNullOrWhiteSpace(req.FooterKey))
+        // If StudentNumber / FooterKey are not provided, auto-resolve from the student's HU OTP session / JWT!
+        if (req is null || string.IsNullOrWhiteSpace(req.StudentNumber) || string.IsNullOrWhiteSpace(req.FooterKey))
         {
-            return BadRequest(new ApiErrorResponse(new ApiErrorBody(
-                "INVALID_INPUT",
-                "Student number and FooterKey are required.",
-                "الرقم الجامعي ومفتاح الجلسة مطلوبان.",
-                [])));
+            Guid? studentId = User.TryGetUserId(out var uid) ? uid : null;
+            var (status, autoResponse) = await _huAuth.GetOrRefreshPlanAsync(sessionToken, forceRefresh: true, ct, studentId);
+            return StatusCode(status, autoResponse);
         }
 
         // Uses the raw plaintext FooterKey (before encryption) to fetch & parse the online academic progress report

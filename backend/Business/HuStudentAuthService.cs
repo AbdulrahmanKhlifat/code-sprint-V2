@@ -22,13 +22,15 @@ public interface IHuStudentAuthService
     (int StatusCode, HuAuthSessionResponseDto Response) LoginWithPassword(HuLoginRequestDto request);
 
     Task<(int StatusCode, HuSyncPlanResponseDto Response)> GetOrRefreshPlanAsync(
-        string sessionToken,
+        string? sessionToken,
         bool forceRefresh,
-        CancellationToken ct = default);
+        CancellationToken ct = default,
+        Guid? studentId = null);
 
     Task<(int StatusCode, HuAvailableCoursesResponseDto Response)> GetAvailableCoursesAsync(
-        string sessionToken,
-        CancellationToken ct = default);
+        string? sessionToken,
+        CancellationToken ct = default,
+        Guid? studentId = null);
 }
 
 /// <summary>
@@ -49,6 +51,7 @@ public class HuStudentAuthService : IHuStudentAuthService
     private readonly ConcurrentDictionary<string, PendingRegistration> _pendingRegistrations = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, StoredStudentAccount> _accountsByStdNo = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, string> _sessionTokenToStdNo = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<Guid, string> _studentIdToStdNo = new();
 
     public HuStudentAuthService(
         IHuPortalService huPortal,
@@ -200,6 +203,7 @@ public class HuStudentAuthService : IHuStudentAuthService
             RegisteredAt: DateTime.UtcNow);
 
         _accountsByStdNo[stdNo] = account;
+        _studentIdToStdNo[account.StudentId] = stdNo;
         _pendingRegistrations.TryRemove(stdNo, out _);
 
         var sessionToken = IssueSessionToken(stdNo);
@@ -263,16 +267,18 @@ public class HuStudentAuthService : IHuStudentAuthService
     }
 
     public async Task<(int StatusCode, HuSyncPlanResponseDto Response)> GetOrRefreshPlanAsync(
-        string sessionToken,
+        string? sessionToken,
         bool forceRefresh,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Guid? studentId = null)
     {
-        if (!TryGetAccountBySession(sessionToken, out var account))
+        if (!TryGetAccountBySessionOrStudentId(sessionToken, studentId, out var account))
         {
             return (401, new HuSyncPlanResponseDto(
                 false, "hu_portal", false, null,
-                "Invalid or missing student session token.",
-                "جلسة الطالب غير صالحة أو مفقودة."));
+                "Invalid or missing student session token. You can upload your study plan manually.",
+                "جلسة الطالب غير صالحة أو مفقودة. يمكنك رفع خطتك الدراسية يدوياً.",
+                OfferManualUpload: true));
         }
 
         if (!forceRefresh && account!.CachedPlan is not null && account.CachedPlan.Courses.Count > 0)
@@ -340,10 +346,11 @@ public class HuStudentAuthService : IHuStudentAuthService
     }
 
     public async Task<(int StatusCode, HuAvailableCoursesResponseDto Response)> GetAvailableCoursesAsync(
-        string sessionToken,
-        CancellationToken ct = default)
+        string? sessionToken,
+        CancellationToken ct = default,
+        Guid? studentId = null)
     {
-        if (!TryGetAccountBySession(sessionToken, out var account))
+        if (!TryGetAccountBySessionOrStudentId(sessionToken, studentId, out var account))
         {
             return (401, new HuAvailableCoursesResponseDto(false, null, "Invalid or missing student session token."));
         }
@@ -353,12 +360,27 @@ public class HuStudentAuthService : IHuStudentAuthService
         return res.Success ? (200, res) : (502, res);
     }
 
-    private bool TryGetAccountBySession(string sessionToken, out StoredStudentAccount? account)
+    private bool TryGetAccountBySessionOrStudentId(
+        string? sessionToken,
+        Guid? studentId,
+        out StoredStudentAccount? account)
     {
         account = null;
-        if (string.IsNullOrWhiteSpace(sessionToken)) return false;
-        if (!_sessionTokenToStdNo.TryGetValue(sessionToken.Trim(), out var stdNo)) return false;
-        return _accountsByStdNo.TryGetValue(stdNo, out account);
+        if (!string.IsNullOrWhiteSpace(sessionToken) &&
+            _sessionTokenToStdNo.TryGetValue(sessionToken.Trim(), out var stdNoFromToken) &&
+            _accountsByStdNo.TryGetValue(stdNoFromToken, out account))
+        {
+            return true;
+        }
+
+        if (studentId.HasValue &&
+            _studentIdToStdNo.TryGetValue(studentId.Value, out var stdNoFromId) &&
+            _accountsByStdNo.TryGetValue(stdNoFromId, out account))
+        {
+            return true;
+        }
+
+        return false;
     }
 
     private string IssueSessionToken(string studentNumber)
@@ -478,12 +500,19 @@ public class HuStudentAuthService : IHuStudentAuthService
 
             if (parsedPlan is not null && parsedPlan.Courses.Count > 0 && workflow is not null)
             {
-                var saved = await workflow.SaveParsedPlanAsync(
-                    student.Id,
-                    parsedPlan,
-                    $"hu-{studentNumber}-plan.pdf",
-                    ct);
-                updatedPlan = parsedPlan with { PlanId = saved.PlanId };
+                try
+                {
+                    var saved = await workflow.SaveParsedPlanAsync(
+                        student.Id,
+                        parsedPlan,
+                        $"hu-{studentNumber}-plan.pdf",
+                        ct);
+                    updatedPlan = parsedPlan with { PlanId = saved.PlanId };
+                }
+                catch
+                {
+                    // Keep valid studentId + JWT even if persisting the draft plan hits a transient DB error
+                }
             }
 
             return (student.Id, jwt, updatedPlan);

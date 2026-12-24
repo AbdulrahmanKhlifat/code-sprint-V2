@@ -92,14 +92,16 @@ public partial class HuPortalService : IHuPortalService
         }
 
         var opResult = GetStringProp(root, "OprationResult");
-        var generatedKey = GetStringProp(root, "GeneratedKey");
+        var generatedKey = GetStringProp(root, "GeneratedKey")
+            ?? GetStringProp(root, "Footer")
+            ?? GetStringProp(root, "FooterKey");
         var huErr = GetStringProp(root, "ErorrMessage");
 
         if (opResult == "1" && !IsNullOrLiteralNull(generatedKey))
         {
             return new HuVerifyOtpResponseDto(
                 true,
-                generatedKey,
+                generatedKey!.Trim(),
                 "Verified successfully.",
                 "تم التحقق بنجاح.");
         }

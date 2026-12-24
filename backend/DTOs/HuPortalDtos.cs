@@ -29,8 +29,8 @@ public record HuVerifyOtpRequestDto(
     string Otp);
 
 public record HuSessionRequestDto(
-    string StudentNumber,
-    string FooterKey);
+    string? StudentNumber = null,
+    string? FooterKey = null);
 
 // --- Responses (Zero plaintext passwords, zero raw FooterKeys or report URLs exposed) ---
 

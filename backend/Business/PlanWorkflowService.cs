@@ -135,11 +135,15 @@ public class PlanWorkflowService : IPlanWorkflowService
         string fileName,
         CancellationToken ct = default)
     {
+        var safeFileName = Truncate(
+            Path.GetFileName(string.IsNullOrWhiteSpace(fileName) ? "study-plan.pdf" : fileName),
+            255) ?? "study-plan.pdf";
+
         var planEntity = new StudentPlan
         {
             Id = parsed.PlanId,
             StudentId = studentId,
-            FileName = Path.GetFileName(string.IsNullOrWhiteSpace(fileName) ? "study-plan.pdf" : fileName),
+            FileName = safeFileName,
             Status = "draft",
             IsConfirmed = false,
             ConfirmedAt = null,
@@ -160,18 +164,18 @@ public class PlanWorkflowService : IPlanWorkflowService
             {
                 Id = c.Id,
                 StudentPlanId = parsed.PlanId,
-                RawCode = c.RawCode,
-                MatchedCatalogCode = c.MatchedCatalogCode,
-                CourseName = c.CourseName,
+                RawCode = Truncate(c.RawCode, 64) ?? string.Empty,
+                MatchedCatalogCode = Truncate(c.MatchedCatalogCode, 64),
+                CourseName = Truncate(c.CourseName, 300) ?? string.Empty,
                 Credits = c.Credits,
-                Grade = c.Grade,
-                Status = c.Status,
+                Grade = Truncate(c.Grade, 16),
+                Status = Truncate(c.Status, 32) ?? "unreadable",
                 IsRepeated = c.IsRepeated,
                 PreviousAttemptsJson = JsonSerializer.Serialize(c.PreviousAttempts),
                 Confidence = c.Confidence,
                 NeedsReview = c.NeedsReview,
-                ReviewQuestion = c.ReviewQuestion,
-                ReviewQuestionAr = c.ReviewQuestionAr,
+                ReviewQuestion = Truncate(c.ReviewQuestion, 500),
+                ReviewQuestionAr = Truncate(c.ReviewQuestionAr, 500),
                 SuggestedCatalogCodesJson = JsonSerializer.Serialize(c.SuggestedCatalogCodes)
             }).ToList()
         };
@@ -180,6 +184,13 @@ public class PlanWorkflowService : IPlanWorkflowService
         await _db.SaveChangesAsync(ct);
 
         return StudentResourceService.MapPlan(planEntity);
+    }
+
+    private static string? Truncate(string? value, int maxLength)
+    {
+        if (string.IsNullOrEmpty(value) || value.Length <= maxLength)
+            return value;
+        return value[..maxLength];
     }
 
     public async Task<(int StatusCode, ConfirmPlanResponse? Data, ErrorResponse? Error)> ConfirmPlanAsync(

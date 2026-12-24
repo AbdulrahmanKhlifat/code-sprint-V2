@@ -16,10 +16,7 @@ const completedHoursBar = document.getElementById('completedHoursBar');
 const completedHoursCaption = document.getElementById('completedHoursCaption');
 const confirmContinueBtn = document.getElementById('confirmContinueBtn');
 const toastEl = document.getElementById('toast');
-const huSyncForm = document.getElementById('huSyncForm');
-const huStudentNumberInput = document.getElementById('huStudentNumberInput');
-const huFooterKeyInput = document.getElementById('huFooterKeyInput');
-const huSyncSubmitBtn = document.getElementById('huSyncSubmitBtn');
+const huAutoSyncBar = document.getElementById('huAutoSyncBar');
 const huRefreshSessionBtn = document.getElementById('huRefreshSessionBtn');
 const huSyncStatusMsg = document.getElementById('huSyncStatusMsg');
 const manualUploadFallbackBanner = document.getElementById('manualUploadFallbackBanner');
@@ -228,7 +225,7 @@ fallbackUploadBtn?.addEventListener('click', () => {
   planFileInput.click();
 });
 
-// ---- Online HU Academic Progress Sync (POST /api/hu/sync-plan with plaintext Footer before encryption) ----
+// ---- Automatic HU Academic Progress Sync (uses StudentNumber + Footer auto-captured from HU OTP response) ----
 async function handleOnlineHuPlanResult(res, sourceLabel) {
   const isAr = isArabicUi();
   if (res?.success && res.plan && Array.isArray(res.plan.courses) && res.plan.courses.length > 0) {
@@ -250,60 +247,20 @@ async function handleOnlineHuPlanResult(res, sourceLabel) {
   return false;
 }
 
-huSyncForm?.addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const isAr = isArabicUi();
-  const studentNumber = (huStudentNumberInput?.value || '').trim();
-  const footerKey = (huFooterKeyInput?.value || '').trim();
-
-  if (!studentNumber || !footerKey) {
-    setHuSyncStatus(
-      isAr
-        ? 'يرجى إدخال الرقم الجامعي ومفتاح Footer (قبل التشفير).'
-        : 'Please enter both Student Number and Footer key (before encryption).',
-      true
-    );
-    return;
-  }
-
-  huSyncSubmitBtn.disabled = true;
-  setHuSyncStatus(
-    isAr ? 'جارٍ الاتصال ببوابة الجامعة وتحليل الخطة إلكترونياً...' : 'Connecting to HU Academic Progress API & parsing PDF...',
-    false
-  );
-
-  try {
-    const res = await ApiClient.request('/hu/sync-plan', {
-      method: 'POST',
-      body: JSON.stringify({ studentNumber, footerKey }),
-    });
-    await handleOnlineHuPlanResult(res, `HU Online Plan (${studentNumber})`);
-  } catch (err) {
-    const payload = err?.payload;
-    const msg = isAr
-      ? (payload?.messageAr || err.message)
-      : (payload?.message || err.message);
-    setHuSyncStatus(msg, true);
-    showManualUploadFallback(msg);
-    showToast(isAr ? 'تعذر جلب الخطة إلكترونياً — يمكنك رفعها يدوياً.' : 'Online sync unavailable — manual upload offered below.');
-  } finally {
-    huSyncSubmitBtn.disabled = false;
-  }
-});
-
 huRefreshSessionBtn?.addEventListener('click', async () => {
   const huSession = localStorage.getItem('huSessionToken');
-  if (!huSession) return;
+  if (!huSession && !ApiClient.getToken()) return;
   const isAr = isArabicUi();
   huRefreshSessionBtn.disabled = true;
-  setHuSyncStatus(isAr ? 'جارٍ تحديث الخطة من بوابة الجامعة...' : 'Refreshing plan from HU portal...', false);
+  setHuSyncStatus(isAr ? 'جارٍ تحديث الخطة إلكترونياً من بوابة الجامعة...' : 'Refreshing plan online from HU portal...', false);
 
   try {
+    const headers = huSession ? { 'X-Hu-Session': huSession } : {};
     const res = await ApiClient.request('/hu/my-plan/refresh', {
       method: 'POST',
-      headers: { 'X-Hu-Session': huSession },
+      headers,
     });
-    await handleOnlineHuPlanResult(res, 'HU Online Plan (Session)');
+    await handleOnlineHuPlanResult(res, 'HU Online Study Plan');
   } catch (err) {
     const payload = err?.payload;
     const msg = isAr
@@ -621,8 +578,8 @@ confirmContinueBtn.addEventListener('click', async (event) => {
 // ---- Load existing plan if present (DB plan -> HU sessionStorage -> HU API -> Manual Upload Fallback) ----
 async function loadExistingPlan() {
   const huSession = localStorage.getItem('huSessionToken');
-  if (huSession && huRefreshSessionBtn) {
-    huRefreshSessionBtn.classList.remove('hidden');
+  if (huSession && huAutoSyncBar) {
+    huAutoSyncBar.classList.remove('hidden');
   }
 
   const planId = ApiClient.getActivePlanId();
