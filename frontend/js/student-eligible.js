@@ -8,6 +8,9 @@ const blockedCoursesBody = document.getElementById('blockedCoursesBody');
 const allowedCountBadge = document.getElementById('allowedCountBadge');
 const blockedCountBadge = document.getElementById('blockedCountBadge');
 const eligibleFooterText = document.getElementById('eligibleFooterText');
+const kpiAllowedCount = document.getElementById('kpiAllowedCount');
+const kpiBlockedCount = document.getElementById('kpiBlockedCount');
+const kpiAvailableCredits = document.getElementById('kpiAvailableCredits');
 
 let allowedCourses = [];
 let blockedCourses = [];
@@ -41,22 +44,33 @@ function escapeHtml(text) {
 function updateCounts() {
   const total = allowedCourses.length + blockedCourses.length;
   const totalCredits = allowedCourses.reduce((sum, c) => sum + Number(c.credits || 0), 0);
+  const isAr = window.I18n && window.I18n.getLang() === 'ar';
+
+  if (kpiAllowedCount) kpiAllowedCount.textContent = String(allowedCourses.length);
+  if (kpiBlockedCount) kpiBlockedCount.textContent = String(blockedCourses.length);
+  if (kpiAvailableCredits) kpiAvailableCredits.textContent = String(totalCredits);
 
   filterTabs.forEach((tab) => {
     const type = tab.dataset.filter;
-    if (type === 'all') tab.textContent = `All (${total})`;
-    if (type === 'allowed') tab.textContent = `Allowed This Term (${allowedCourses.length})`;
-    if (type === 'blocked') tab.textContent = `Not Allowed (${blockedCourses.length})`;
+    if (type === 'all') tab.textContent = `${isAr ? 'الكل' : 'All'} (${total})`;
+    if (type === 'allowed') tab.textContent = `${isAr ? 'المتاحة هذا الفصل' : 'Allowed This Term'} (${allowedCourses.length})`;
+    if (type === 'blocked') tab.textContent = `${isAr ? 'غير المتاحة' : 'Not Allowed'} (${blockedCourses.length})`;
   });
 
   if (allowedCountBadge) {
-    allowedCountBadge.textContent = `${allowedCourses.length} Courses Available`;
+    allowedCountBadge.textContent = isAr
+      ? `${allowedCourses.length} مادة متاحة`
+      : `${allowedCourses.length} Courses Available`;
   }
   if (blockedCountBadge) {
-    blockedCountBadge.textContent = `${blockedCourses.length} Restricted`;
+    blockedCountBadge.textContent = isAr
+      ? `${blockedCourses.length} مادة ممنوعة`
+      : `${blockedCourses.length} Restricted`;
   }
   if (eligibleFooterText) {
-    eligibleFooterText.textContent = `Ready to schedule · ${totalCredits} total credits available`;
+    eligibleFooterText.textContent = isAr
+      ? `جاهز لبناء الجدول · ${totalCredits} ساعة متاحة`
+      : `Ready to schedule · ${totalCredits} total credits available`;
   }
 }
 
@@ -64,10 +78,11 @@ function renderTables() {
   updateCounts();
 
   if (allowedCourses.length === 0) {
+    const emptyAllowed = window.I18n ? window.I18n.t('se_empty_allowed') : 'No eligible courses loaded yet.';
     allowedCoursesBody.innerHTML = `
       <tr>
         <td colspan="6" style="text-align:center; padding:26px; color:var(--text-muted);">
-          No eligible courses loaded yet.
+          ${escapeHtml(emptyAllowed)}
         </td>
       </tr>
     `;
@@ -94,10 +109,11 @@ function renderTables() {
   }
 
   if (blockedCourses.length === 0) {
+    const emptyBlocked = window.I18n ? window.I18n.t('se_empty_blocked') : 'No restricted courses loaded yet.';
     blockedCoursesBody.innerHTML = `
       <tr>
         <td colspan="6" style="text-align:center; padding:26px; color:var(--text-muted);">
-          No restricted courses loaded yet.
+          ${escapeHtml(emptyBlocked)}
         </td>
       </tr>
     `;
@@ -179,6 +195,8 @@ async function loadEligibility() {
     // Keep empty state if plan is not confirmed or user is not logged in
   }
 }
+
+document.addEventListener('app:languageChanged', () => renderTables());
 
 renderTables();
 loadEligibility();

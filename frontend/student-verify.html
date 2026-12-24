@@ -1,63 +1,98 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" dir="ltr">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Student Screen — Upload & Verify Study Plan</title>
+    <title>Smart Advisor — Upload &amp; Verify Study Plan</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
     <link rel="stylesheet" href="css/style.css" />
     <link rel="stylesheet" href="css/student-flow.css" />
   </head>
   <body class="sf-body">
-    <!-- Top Bar -->
-    <div class="sf-topbar">
+    <!-- Sticky Top App Bar -->
+    <header class="sf-topbar">
       <div class="sf-topbar-inner">
-        <div></div>
-        <div class="sf-theme-group">
-          <svg
-            class="sf-moon"
-            xmlns="http://www.w3.org/2000/svg"
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.8"
-            stroke-linecap="round"
-            stroke-linejoin="round"
+        <a href="student-verify.html" class="sf-brand">
+          <span class="sf-brand-mark" aria-hidden="true">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+              <path d="M8 7h8" />
+              <path d="M8 11h6" />
+            </svg>
+          </span>
+          <span class="sf-brand-text">
+            <span class="sf-brand-name" data-i18n="brand_name">Smart Advisor</span>
+            <span class="sf-brand-tag" data-i18n="brand_tag">Academic Registration</span>
+          </span>
+        </a>
+
+        <nav class="sf-nav-pills" aria-label="Student workflow">
+          <a href="student-verify.html" class="sf-nav-pill active" aria-current="page">
+            <span class="sf-nav-num">1</span>
+            <span data-i18n="nav_verify">Verify Plan</span>
+          </a>
+          <a href="student-eligible.html" class="sf-nav-pill">
+            <span class="sf-nav-num">2</span>
+            <span data-i18n="nav_eligible">Eligible Courses</span>
+          </a>
+          <a href="student.html" class="sf-nav-pill">
+            <span class="sf-nav-num">3</span>
+            <span data-i18n="nav_schedule">Build Schedule</span>
+          </a>
+        </nav>
+
+        <!-- Language + Light/Dark Mode side by side -->
+        <div class="topbar-controls">
+          <button
+            type="button"
+            id="langToggle"
+            class="lang-toggle"
+            aria-label="Switch language to Arabic"
           >
-            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
-          </svg>
+            <svg class="icon-globe" xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10" />
+              <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
+              <path d="M2 12h20" />
+            </svg>
+            <span class="lang-toggle-label">العربية</span>
+          </button>
+
           <button
             type="button"
             id="darkModeToggle"
-            class="theme-toggle sf-theme-btn"
+            class="theme-toggle"
             role="switch"
             aria-checked="false"
             aria-label="Toggle Dark Mode"
           >
+            <svg class="icon-moon" xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+            </svg>
+            <span class="theme-toggle-label">Dark Mode</span>
             <span class="switch-track">
               <span class="switch-thumb"></span>
             </span>
-            <span class="theme-toggle-label">Dark Mode</span>
           </button>
         </div>
       </div>
-    </div>
+    </header>
 
     <!-- Main Container -->
     <main class="sf-container">
-      <header class="sf-header">
-        <h1 class="sf-title">Student Screen &mdash; Upload &amp; Verify Study Plan</h1>
-        <p class="sf-subtitle">
-          Verify parsed courses and academic status before generating your schedule
-        </p>
-      </header>
+      <div class="sf-hero">
+        <div>
+          <span class="sf-eyebrow" data-i18n="sv_badge">Step 1–2 · Plan Verification</span>
+          <h1 class="sf-title" data-i18n="sv_title">Upload &amp; Verify Study Plan</h1>
+          <p class="sf-subtitle" data-i18n="sv_subtitle">
+            Review parsed courses, resolve ambiguities, and verify your GPA before generating schedules.
+          </p>
+        </div>
+      </div>
 
       <!-- 4-Step Progress Bar -->
       <section class="sf-card stepper-card" aria-label="Progress">
@@ -69,8 +104,8 @@
               </svg>
             </span>
             <span class="step-text">
-              <span class="step-label">1. Upload Plan</span>
-              <span class="step-sub">Completed</span>
+              <span class="step-label" data-i18n="step_1_title">1. Upload Plan</span>
+              <span class="step-sub" data-i18n="step_1_sub">Completed</span>
             </span>
           </a>
 
@@ -79,7 +114,8 @@
           <a href="student-verify.html" class="step-item active" aria-current="step">
             <span class="step-circle">2</span>
             <span class="step-text">
-              <span class="step-label">2. Confirm Courses</span>
+              <span class="step-label" data-i18n="step_2_title">2. Confirm Courses</span>
+              <span class="step-sub" data-i18n="step_active">Current Step</span>
             </span>
           </a>
 
@@ -88,7 +124,8 @@
           <a href="student-eligible.html" class="step-item">
             <span class="step-circle">3</span>
             <span class="step-text">
-              <span class="step-label">3. Eligible Courses</span>
+              <span class="step-label" data-i18n="step_3_title">3. Eligible Courses</span>
+              <span class="step-sub" data-i18n="step_upcoming">Upcoming</span>
             </span>
           </a>
 
@@ -97,7 +134,8 @@
           <a href="student.html" class="step-item">
             <span class="step-circle">4</span>
             <span class="step-text">
-              <span class="step-label">4. Build Schedule</span>
+              <span class="step-label" data-i18n="step_4_title">4. Build Schedule</span>
+              <span class="step-sub" data-i18n="step_upcoming">Upcoming</span>
             </span>
           </a>
         </div>
@@ -107,30 +145,22 @@
       <section class="sf-card file-bar">
         <input type="file" id="planFileInput" accept=".pdf,.png,.jpg,.jpeg" class="hidden" />
         <div class="file-bar-left">
-          <svg
-            class="pdf-icon"
-            xmlns="http://www.w3.org/2000/svg"
-            width="30"
-            height="30"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.6"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
-            <path d="M14 2v4a2 2 0 0 0 2 2h4" />
-            <path d="M10 13a2 2 0 0 1 4 0c0 1.5-2 2-2 3.5" />
-          </svg>
+          <div class="pdf-icon-wrap" aria-hidden="true">
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
+              <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+              <path d="M12 12v6" />
+              <path d="m15 15-3-3-3 3" />
+            </svg>
+          </div>
           <div>
             <div class="file-bar-title-row">
-              <span id="uploadedFileName" class="file-bar-name">No file uploaded</span>
+              <span id="uploadedFileName" class="file-bar-name" data-i18n="admin_no_file">No file uploaded</span>
               <span id="uploadedBadge" class="pill pill-green hidden">
                 <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                   <polyline points="20 6 9 17 4 12" />
                 </svg>
-                Uploaded
+                <span data-i18n="sv_uploaded">Uploaded</span>
               </span>
             </div>
             <div id="uploadedFileSize" class="file-bar-size">—</div>
@@ -139,18 +169,23 @@
                 <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
                 <path d="M7 11V7a5 5 0 0 1 10 0v4" />
               </svg>
-              <span>Name &amp; University ID stripped before AI processing</span>
+              <span data-i18n="sv_privacy">Name &amp; University ID stripped before AI processing</span>
             </div>
           </div>
         </div>
 
         <div class="file-bar-right">
           <div class="file-bar-btns">
-            <button type="button" id="replaceFileBtn" class="btn-outline">Replace File</button>
-            <span class="or-text">or</span>
-            <button type="button" id="reuploadBtn" class="btn-outline">Re-upload</button>
+            <button type="button" id="replaceFileBtn" class="btn-teal-solid" data-i18n="sv_replace_file">
+              Upload / Replace File
+            </button>
+            <button type="button" id="reuploadBtn" class="btn-outline" data-i18n="sv_reupload">
+              Re-upload
+            </button>
           </div>
-          <span id="fileBarStatus" class="file-bar-status">No file processed yet</span>
+          <span id="fileBarStatus" class="file-bar-status" data-i18n="sv_no_file_status">
+            Upload a PDF or image of your study plan
+          </span>
         </div>
       </section>
 
@@ -158,8 +193,8 @@
       <div class="verify-grid">
         <!-- Left: Parsed Courses & Grades -->
         <section class="sf-card">
-          <h2 class="sf-card-title">Parsed Courses &amp; Grades</h2>
-          <p class="sf-card-subtitle">
+          <h2 class="sf-card-title" data-i18n="sv_courses_title">Parsed Courses &amp; Grades</h2>
+          <p class="sf-card-subtitle" data-i18n="sv_courses_sub">
             Verify course codes, names, and grades extracted from your study plan
           </p>
 
@@ -167,11 +202,11 @@
             <table class="sf-table">
               <thead>
                 <tr>
-                  <th>Code</th>
-                  <th>Course Name</th>
-                  <th>Grade</th>
-                  <th>Credits</th>
-                  <th>Status</th>
+                  <th data-i18n="sv_col_code">Code</th>
+                  <th data-i18n="sv_col_name">Course Name</th>
+                  <th data-i18n="sv_col_grade">Grade</th>
+                  <th data-i18n="sv_col_credits">Credits</th>
+                  <th data-i18n="sv_col_status">Status</th>
                 </tr>
               </thead>
               <tbody id="parsedCoursesBody">
@@ -182,71 +217,58 @@
         </section>
 
         <!-- Right: Calculated vs Printed Check + Continue -->
-        <div>
+        <div class="sticky-rail">
           <section class="sf-card">
-            <h2 class="sf-card-title">Calculated vs Printed Check</h2>
+            <h2 class="sf-card-title" data-i18n="sv_gpa_title">Calculated vs Printed Check</h2>
 
-            <div class="gpa-row">
-              <div class="gpa-compare">
-                <div class="gpa-block">
-                  <span class="gpa-label">Calculated GPA:</span>
-                  <span id="calculatedGpa" class="gpa-value">—</span>
-                </div>
-                <span class="gpa-vs">VS</span>
-                <div class="gpa-block">
-                  <span class="gpa-label">Printed GPA:</span>
-                  <span id="printedGpa" class="gpa-value">—</span>
-                </div>
+            <div class="gpa-tiles">
+              <div class="gpa-tile">
+                <span class="gpa-label" data-i18n="sv_calc_gpa">Calculated GPA</span>
+                <span id="calculatedGpa" class="gpa-value">—</span>
               </div>
+              <div class="gpa-tile">
+                <span class="gpa-label" data-i18n="sv_print_gpa">Printed GPA</span>
+                <span id="printedGpa" class="gpa-value">—</span>
+              </div>
+            </div>
 
-              <div id="gpaMatchBox" class="gpa-match-box hidden">
-                <span class="pill pill-green">
-                  <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                    <polyline points="20 6 9 17 4 12" />
-                  </svg>
-                  GPA Match
-                </span>
-                <span class="gpa-match-note">Perfect match detected</span>
-              </div>
+            <div id="gpaMatchBox" class="gpa-match-box hidden">
+              <span class="pill pill-green">
+                <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="20 6 9 17 4 12" />
+                </svg>
+                <span data-i18n="sv_gpa_match">GPA Match</span>
+              </span>
+              <span class="gpa-match-note" data-i18n="sv_gpa_perfect">Perfect match detected</span>
             </div>
 
             <div class="hours-section">
               <div class="hours-header">
-                <span>Completed Hours:</span>
+                <span data-i18n="sv_hours_label">Completed Hours</span>
                 <span id="completedHoursValue">0 / 0</span>
               </div>
               <div class="progress-track">
                 <div id="completedHoursBar" class="progress-fill" style="width: 0%;"></div>
               </div>
-              <p id="completedHoursCaption" class="hours-caption">0% completed toward degree requirements</p>
+              <p id="completedHoursCaption" class="hours-caption" data-i18n="sv_hours_caption">
+                0% completed toward degree requirements
+              </p>
 
-              <ul class="credits-list">
+              <ul class="credits-grid">
                 <li>
-                  <span class="credits-dot-label">
-                    <span class="credits-dot"></span>
-                    Core Curriculum
-                  </span>
+                  <span class="credits-cat" data-i18n="sv_core">Core Curriculum</span>
                   <span id="coreCredits" class="credits-val">0 Credits</span>
                 </li>
                 <li>
-                  <span class="credits-dot-label">
-                    <span class="credits-dot"></span>
-                    Major Requirements
-                  </span>
+                  <span class="credits-cat" data-i18n="sv_major">Major Requirements</span>
                   <span id="majorCredits" class="credits-val">0 Credits</span>
                 </li>
                 <li>
-                  <span class="credits-dot-label">
-                    <span class="credits-dot"></span>
-                    Electives
-                  </span>
+                  <span class="credits-cat" data-i18n="sv_electives">Electives</span>
                   <span id="electiveCredits" class="credits-val">0 Credits</span>
                 </li>
                 <li>
-                  <span class="credits-dot-label">
-                    <span class="credits-dot"></span>
-                    Transfer Credits
-                  </span>
+                  <span class="credits-cat" data-i18n="sv_transfer">Transfer Credits</span>
                   <span id="transferCredits" class="credits-val">0 Credits</span>
                 </li>
               </ul>
@@ -254,8 +276,8 @@
           </section>
 
           <a href="student-eligible.html" id="confirmContinueBtn" class="btn-continue">
-            <span>Confirm &amp; Continue</span>
-            <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <span data-i18n="sv_confirm_btn">Confirm Plan &amp; Continue</span>
+            <svg class="dir-arrow" xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M5 12h14" />
               <path d="m12 5 7 7-7 7" />
             </svg>
@@ -266,6 +288,7 @@
 
     <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
+    <script src="js/i18n.js"></script>
     <script src="js/api.js"></script>
     <script src="js/student-verify.js"></script>
   </body>

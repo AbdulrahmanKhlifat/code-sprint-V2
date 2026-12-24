@@ -1,62 +1,99 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" dir="ltr">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Student Screen — What Can I Take?</title>
+    <title>Smart Advisor — What Can I Take?</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
     <link rel="stylesheet" href="css/style.css" />
     <link rel="stylesheet" href="css/student-flow.css" />
   </head>
   <body class="sf-body">
-    <!-- Top Bar with Title & Dark Mode -->
-    <div class="sf-topbar">
+    <!-- Sticky Top App Bar -->
+    <header class="sf-topbar">
       <div class="sf-topbar-inner">
-        <div>
-          <h1 class="sf-title" style="font-size: 20px;">Student Screen &mdash; What Can I Take?</h1>
-          <p class="sf-subtitle" style="margin-top: 2px;">
-            Eligible courses based on your uploaded student plan and degree requirements
-          </p>
-        </div>
-        <div class="sf-theme-group">
-          <svg
-            class="sf-moon"
-            xmlns="http://www.w3.org/2000/svg"
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.8"
-            stroke-linecap="round"
-            stroke-linejoin="round"
+        <a href="student-verify.html" class="sf-brand">
+          <span class="sf-brand-mark" aria-hidden="true">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+              <path d="M8 7h8" />
+              <path d="M8 11h6" />
+            </svg>
+          </span>
+          <span class="sf-brand-text">
+            <span class="sf-brand-name" data-i18n="brand_name">Smart Advisor</span>
+            <span class="sf-brand-tag" data-i18n="brand_tag">Academic Registration</span>
+          </span>
+        </a>
+
+        <nav class="sf-nav-pills" aria-label="Student workflow">
+          <a href="student-verify.html" class="sf-nav-pill">
+            <span class="sf-nav-num">1</span>
+            <span data-i18n="nav_verify">Verify Plan</span>
+          </a>
+          <a href="student-eligible.html" class="sf-nav-pill active" aria-current="page">
+            <span class="sf-nav-num">2</span>
+            <span data-i18n="nav_eligible">Eligible Courses</span>
+          </a>
+          <a href="student.html" class="sf-nav-pill">
+            <span class="sf-nav-num">3</span>
+            <span data-i18n="nav_schedule">Build Schedule</span>
+          </a>
+        </nav>
+
+        <!-- Language + Light/Dark Mode side by side -->
+        <div class="topbar-controls">
+          <button
+            type="button"
+            id="langToggle"
+            class="lang-toggle"
+            aria-label="Switch language to Arabic"
           >
-            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
-          </svg>
+            <svg class="icon-globe" xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10" />
+              <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
+              <path d="M2 12h20" />
+            </svg>
+            <span class="lang-toggle-label">العربية</span>
+          </button>
+
           <button
             type="button"
             id="darkModeToggle"
-            class="theme-toggle sf-theme-btn"
+            class="theme-toggle"
             role="switch"
             aria-checked="false"
             aria-label="Toggle Dark Mode"
           >
+            <svg class="icon-moon" xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+            </svg>
+            <span class="theme-toggle-label">Dark Mode</span>
             <span class="switch-track">
               <span class="switch-thumb"></span>
             </span>
-            <span class="theme-toggle-label">Dark Mode</span>
           </button>
         </div>
       </div>
-    </div>
+    </header>
 
     <!-- Main Container -->
     <main class="sf-container">
+      <div class="sf-hero">
+        <div>
+          <span class="sf-eyebrow" data-i18n="se_badge">Step 3 · Eligibility Engine (R1–R9)</span>
+          <h1 class="sf-title" data-i18n="se_title">What Can I Take This Term?</h1>
+          <p class="sf-subtitle" data-i18n="se_subtitle">
+            Deterministic eligibility check based on your confirmed plan, prerequisites, and registration guide.
+          </p>
+        </div>
+      </div>
+
       <!-- 4-Step Progress Bar -->
       <section class="sf-card stepper-card" aria-label="Progress">
         <div class="stepper">
@@ -67,8 +104,8 @@
               </svg>
             </span>
             <span class="step-text">
-              <span class="step-label">1. Upload Plan</span>
-              <span class="step-sub">Completed</span>
+              <span class="step-label" data-i18n="step_1_title">1. Upload Plan</span>
+              <span class="step-sub" data-i18n="step_completed">Completed</span>
             </span>
           </a>
 
@@ -81,37 +118,80 @@
               </svg>
             </span>
             <span class="step-text">
-              <span class="step-label">2. Confirm Courses</span>
-              <span class="step-sub">Completed</span>
+              <span class="step-label" data-i18n="step_2_title">2. Confirm Courses</span>
+              <span class="step-sub" data-i18n="step_completed">Completed</span>
             </span>
           </a>
 
           <div class="step-line completed"></div>
 
           <a href="student-eligible.html" class="step-item active" aria-current="step">
-            <span class="step-circle"></span>
+            <span class="step-circle">3</span>
             <span class="step-text">
-              <span class="step-label">3. Eligible Courses</span>
-              <span class="step-sub">Active / Current</span>
+              <span class="step-label" data-i18n="step_3_title">3. Eligible Courses</span>
+              <span class="step-sub" data-i18n="step_active">Current Step</span>
             </span>
           </a>
 
           <div class="step-line"></div>
 
           <a href="student.html" class="step-item">
-            <span class="step-circle"></span>
+            <span class="step-circle">4</span>
             <span class="step-text">
-              <span class="step-label">4. Build Schedule</span>
-              <span class="step-sub">Upcoming</span>
+              <span class="step-label" data-i18n="step_4_title">4. Build Schedule</span>
+              <span class="step-sub" data-i18n="step_upcoming">Upcoming</span>
             </span>
           </a>
         </div>
       </section>
 
+      <!-- KPI Summary Strip -->
+      <section class="se-kpi-grid" aria-label="Eligibility overview">
+        <div class="se-kpi-card">
+          <div>
+            <div class="se-kpi-label" data-i18n="se_kpi_allowed">Allowed Courses</div>
+            <div id="kpiAllowedCount" class="se-kpi-value">0</div>
+          </div>
+          <div class="se-kpi-icon green">
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10" />
+              <path d="m9 12 2 2 4-4" />
+            </svg>
+          </div>
+        </div>
+
+        <div class="se-kpi-card">
+          <div>
+            <div class="se-kpi-label" data-i18n="se_kpi_blocked">Restricted Courses</div>
+            <div id="kpiBlockedCount" class="se-kpi-value">0</div>
+          </div>
+          <div class="se-kpi-icon amber">
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
+              <path d="M12 9v4" />
+              <path d="M12 17h.01" />
+            </svg>
+          </div>
+        </div>
+
+        <div class="se-kpi-card">
+          <div>
+            <div class="se-kpi-label" data-i18n="se_kpi_credits">Available Credits</div>
+            <div id="kpiAvailableCredits" class="se-kpi-value">0</div>
+          </div>
+          <div class="se-kpi-icon teal">
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M22 10v6M2 10l10-5 10 5-10 5z" />
+              <path d="M6 12v5c3 3 9 3 12 0v-5" />
+            </svg>
+          </div>
+        </div>
+      </section>
+
       <!-- Filter Tabs -->
       <div class="filter-tabs" role="tablist">
-        <button type="button" class="filter-tab" data-filter="all" role="tab">All (0)</button>
-        <button type="button" class="filter-tab active" data-filter="allowed" role="tab">
+        <button type="button" class="filter-tab active" data-filter="all" role="tab">All (0)</button>
+        <button type="button" class="filter-tab" data-filter="allowed" role="tab">
           Allowed This Term (0)
         </button>
         <button type="button" class="filter-tab" data-filter="blocked" role="tab">
@@ -121,21 +201,17 @@
 
       <!-- Card 1: Allowed This Term -->
       <section id="allowedSection" class="sf-card">
-        <div class="sf-card-title">
-          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="10" />
-            <path d="m9 12 2 2 4-4" />
-          </svg>
-          <span>Allowed This Term</span>
-          <span id="allowedCountBadge" class="pill pill-green">
-            <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+        <div class="sf-card-header-row">
+          <div class="sf-card-title">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="10" />
               <path d="m9 12 2 2 4-4" />
             </svg>
-            0 Courses Available
-          </span>
+            <span data-i18n="se_allowed_title">Allowed This Term</span>
+          </div>
+          <span id="allowedCountBadge" class="pill pill-green">0 Courses Available</span>
         </div>
-        <p class="sf-card-subtitle">
+        <p class="sf-card-subtitle" data-i18n="se_allowed_sub">
           Courses you are eligible to take this semester based on prerequisites and degree plan
         </p>
 
@@ -143,12 +219,12 @@
           <table class="sf-table">
             <thead>
               <tr>
-                <th>Course Code</th>
-                <th>Course Name</th>
-                <th>Credits</th>
-                <th>Difficulty</th>
-                <th>Reason</th>
-                <th>Source</th>
+                <th data-i18n="se_col_code">Course Code</th>
+                <th data-i18n="se_col_name">Course Name</th>
+                <th data-i18n="se_col_credits">Credits</th>
+                <th data-i18n="se_col_difficulty">Difficulty</th>
+                <th data-i18n="se_col_reason">Reason</th>
+                <th data-i18n="se_col_source">Source</th>
               </tr>
             </thead>
             <tbody id="allowedCoursesBody">
@@ -160,29 +236,31 @@
 
       <!-- Card 2: Not Allowed This Term -->
       <section id="blockedSection" class="sf-card">
-        <div class="sf-card-title">
-          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#d97706" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
-            <path d="M12 9v4" />
-            <path d="M12 17h.01" />
-          </svg>
-          <span>Not Allowed This Term</span>
+        <div class="sf-card-header-row">
+          <div class="sf-card-title">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#d97706" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
+              <path d="M12 9v4" />
+              <path d="M12 17h.01" />
+            </svg>
+            <span data-i18n="se_blocked_title">Not Allowed This Term</span>
+          </div>
           <span id="blockedCountBadge" class="pill pill-amber">0 Restricted</span>
         </div>
-        <p class="sf-card-subtitle">
-          Courses currently unavailable with specific restriction reasons and Guide references
+        <p class="sf-card-subtitle" data-i18n="se_blocked_sub">
+          Courses currently unavailable with explicit rule codes and Registration Guide citations
         </p>
 
         <div class="sf-table-wrapper">
           <table class="sf-table">
             <thead>
               <tr>
-                <th>Course Code</th>
-                <th>Course Name</th>
-                <th>Credits</th>
-                <th>Status / Restriction</th>
-                <th>Reason</th>
-                <th>Source</th>
+                <th data-i18n="se_col_code">Course Code</th>
+                <th data-i18n="se_col_name">Course Name</th>
+                <th data-i18n="se_col_credits">Credits</th>
+                <th data-i18n="se_col_restriction">Status / Restriction</th>
+                <th data-i18n="se_col_reason">Reason</th>
+                <th data-i18n="se_col_source">Source</th>
               </tr>
             </thead>
             <tbody id="blockedCoursesBody">
@@ -195,11 +273,11 @@
       <!-- Footer CTA -->
       <div class="eligible-footer">
         <span id="eligibleFooterText" class="eligible-footer-text">
-          Ready to schedule &middot; 0 total credits selected
+          Ready to schedule &middot; 0 total credits available
         </span>
         <a href="student.html" class="btn-continue btn-proceed">
-          <span>Proceed to Build Schedule</span>
-          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <span data-i18n="se_proceed_btn">Proceed to Build Schedule</span>
+          <svg class="dir-arrow" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M5 12h14" />
             <path d="m12 5 7 7-7 7" />
           </svg>
@@ -207,6 +285,7 @@
       </div>
     </main>
 
+    <script src="js/i18n.js"></script>
     <script src="js/api.js"></script>
     <script src="js/student-eligible.js"></script>
   </body>

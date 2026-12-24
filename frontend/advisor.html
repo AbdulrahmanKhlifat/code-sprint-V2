@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" dir="ltr">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
     <link rel="stylesheet" href="css/style.css" />
@@ -18,39 +18,53 @@
     <div class="adv-topbar">
       <div class="adv-topbar-inner">
         <div>
-          <h1 class="adv-title">Academic Advisor Screen</h1>
-          <p class="adv-subtitle">
+          <h1 class="adv-title" data-i18n="advisor_title">Academic Advisor Screen</h1>
+          <p class="adv-subtitle" data-i18n="advisor_subtitle">
             Advisor Review Dashboard &mdash; Student Union Schedule Review &amp; Approvals
           </p>
         </div>
 
-        <div class="adv-theme-group">
-          <svg
-            class="adv-moon"
-            xmlns="http://www.w3.org/2000/svg"
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.8"
-            stroke-linecap="round"
-            stroke-linejoin="round"
+        <div class="topbar-controls">
+          <button
+            type="button"
+            id="langToggle"
+            class="lang-toggle"
+            aria-label="Switch language to Arabic"
           >
-            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
-          </svg>
+            <svg class="icon-globe" xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10" />
+              <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
+              <path d="M2 12h20" />
+            </svg>
+            <span class="lang-toggle-label">العربية</span>
+          </button>
+
           <button
             type="button"
             id="darkModeToggle"
-            class="theme-toggle adv-theme-btn"
+            class="theme-toggle"
             role="switch"
             aria-checked="false"
             aria-label="Toggle Dark Mode"
           >
+            <svg
+              class="icon-moon"
+              xmlns="http://www.w3.org/2000/svg"
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+            </svg>
+            <span class="theme-toggle-label">Dark Mode</span>
             <span class="switch-track">
               <span class="switch-thumb"></span>
             </span>
-            <span class="theme-toggle-label">Dark Mode</span>
           </button>
         </div>
       </div>
@@ -70,7 +84,7 @@
             </svg>
           </div>
           <div class="stat-info">
-            <span class="stat-label">Pending Review</span>
+            <span class="stat-label" data-i18n="adv_pending">Pending Review</span>
             <span id="statPending" class="stat-value">0 Students</span>
           </div>
         </div>
@@ -85,7 +99,7 @@
             </svg>
           </div>
           <div class="stat-info">
-            <span class="stat-label">Requires Approval (&gt;18 Credits)</span>
+            <span class="stat-label" data-i18n="adv_high_credit">Requires Approval (&gt;18 Credits)</span>
             <span id="statHighCredit" class="stat-value">0 Students</span>
             <span id="statHighCreditSub" class="stat-sub">&mdash;</span>
           </div>
@@ -98,7 +112,7 @@
             </svg>
           </div>
           <div class="stat-info">
-            <span class="stat-label">Approved Today</span>
+            <span class="stat-label" data-i18n="adv_approved_today">Approved Today</span>
             <span id="statApproved" class="stat-value">0 Schedules</span>
           </div>
         </div>
@@ -113,7 +127,7 @@
             </svg>
           </div>
           <div class="stat-info">
-            <span class="stat-label">On Probation (Max 12 Hrs)</span>
+            <span class="stat-label" data-i18n="adv_probation">On Probation (Max 12 Hrs)</span>
             <span id="statProbation" class="stat-value">0 Students</span>
           </div>
         </div>
@@ -156,6 +170,7 @@
               type="text"
               id="queueSearchInput"
               class="queue-search-input"
+              data-i18n-placeholder="adv_search_placeholder"
               placeholder="Search student name or ID..."
             />
           </div>
@@ -172,32 +187,32 @@
           <!-- Student Info Strip -->
           <div class="student-info-strip">
             <div class="info-col">
-              <span class="info-label">Student</span>
+              <span class="info-label" data-i18n="adv_student">Student</span>
               <span id="infoStudentName" class="info-value">&mdash;</span>
             </div>
             <div class="info-col">
-              <span class="info-label">ID</span>
+              <span class="info-label" data-i18n="adv_id">ID</span>
               <span id="infoStudentId" class="info-value">&mdash;</span>
             </div>
             <div class="info-col">
-              <span class="info-label">GPA</span>
+              <span class="info-label" data-i18n="adv_gpa">GPA</span>
               <span id="infoStudentGpa" class="info-value">&mdash;</span>
             </div>
             <div class="info-col">
-              <span class="info-label">Completed</span>
+              <span class="info-label" data-i18n="adv_completed">Completed</span>
               <span id="infoStudentCompleted" class="info-value">0 / 0 Credits</span>
             </div>
             <div class="info-col">
-              <span class="info-label">Attached Plan</span>
+              <span class="info-label" data-i18n="adv_attached_plan">Attached Plan</span>
               <span id="infoAttachedPlan" class="info-value">&mdash;</span>
             </div>
           </div>
 
           <!-- Student's Request & Preference Parse -->
           <div class="review-section">
-            <h3 class="section-heading">Student&rsquo;s Request &amp; Preference Parse</h3>
+            <h3 class="section-heading" data-i18n="adv_request_heading">Student&rsquo;s Request &amp; Preference Parse</h3>
             <div id="requestBox" class="request-box">
-              <p class="empty-muted">No student request selected yet.</p>
+              <p class="empty-muted" data-i18n="adv_no_request">No student request selected yet.</p>
             </div>
           </div>
 
@@ -211,13 +226,13 @@
               <table class="adv-table">
                 <thead>
                   <tr>
-                    <th>Course</th>
-                    <th>Section</th>
-                    <th>Days</th>
-                    <th>Time</th>
-                    <th>Room</th>
-                    <th>Credits</th>
-                    <th>Rule Check</th>
+                    <th data-i18n="adv_col_course">Course</th>
+                    <th data-i18n="adv_col_section">Section</th>
+                    <th data-i18n="adv_col_days">Days</th>
+                    <th data-i18n="adv_col_time">Time</th>
+                    <th data-i18n="adv_col_room">Room</th>
+                    <th data-i18n="adv_col_credits">Credits</th>
+                    <th data-i18n="adv_col_rule">Rule Check</th>
                   </tr>
                 </thead>
                 <tbody id="proposedScheduleBody">
@@ -232,18 +247,20 @@
 
           <!-- Advisor Action & Feedback -->
           <div class="review-section">
-            <h3 class="section-heading">Advisor Action &amp; Feedback</h3>
-            <label for="advisorNotes" class="notes-label">Advisor Review Notes (Optional)</label>
+            <h3 class="section-heading" data-i18n="adv_action_heading">Advisor Action &amp; Feedback</h3>
+            <label for="advisorNotes" class="notes-label" data-i18n="adv_notes_label">Advisor Review Notes (Optional)</label>
             <textarea
               id="advisorNotes"
               class="advisor-notes"
               rows="3"
+              dir="auto"
+              data-i18n-placeholder="adv_notes_placeholder"
               placeholder="Write advisor review notes or feedback for the student..."
             ></textarea>
 
             <div class="action-buttons-row">
               <button type="button" id="returnBtn" class="btn-return" disabled>
-                <span>Return to Student with Feedback</span>
+                <span data-i18n="adv_return_btn">Return to Student with Feedback</span>
                 <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M9 14 4 9l5-5" />
                   <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11" />
@@ -251,7 +268,7 @@
               </button>
 
               <button type="button" id="approveBtn" class="btn-approve" disabled>
-                <span>Approve &amp; Sign Off Schedule</span>
+                <span data-i18n="adv_approve_btn">Approve &amp; Sign Off Schedule</span>
                 <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
                   <polyline points="20 6 9 17 4 12" />
                 </svg>
@@ -264,6 +281,7 @@
 
     <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
+    <script src="js/i18n.js"></script>
     <script src="js/api.js"></script>
     <script src="js/advisor.js"></script>
   </body>

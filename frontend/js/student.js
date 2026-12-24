@@ -61,15 +61,20 @@ function escapeHtml(text) {
 
 function renderSchedule() {
   if (currentCourses.length === 0) {
+    const emptyMsg = window.I18n
+      ? window.I18n.t('st_empty_schedule')
+      : 'No schedule generated yet. Upload your student plan and enter a prompt to generate a schedule.';
     suggestedScheduleBody.innerHTML = `
       <tr>
         <td colspan="6" style="text-align:center; padding:28px; color:var(--text-muted);">
-          No schedule generated yet. Upload your student plan and enter a prompt to generate a schedule.
+          ${escapeHtml(emptyMsg)}
         </td>
       </tr>
     `;
     acceptScheduleBtn.classList.remove('accepted');
-    acceptScheduleBtn.querySelector('span').textContent = 'Accept Schedule';
+    acceptScheduleBtn.querySelector('span').textContent = window.I18n
+      ? window.I18n.t('st_accept_btn')
+      : 'Accept Schedule';
     return;
   }
 
@@ -121,7 +126,9 @@ function selectScheduleOption(index) {
   isAccepted = false;
   currentCourses = mapScheduleOption(schedule);
   weeklyLoadSummary.textContent = `Weekly load: ${schedule.totalCredits || 0} Credits · ${currentCourses.length} Courses · Option ${index + 1} of ${generatedSchedules.length}`;
-  renderSchedule();
+  document.addEventListener('app:languageChanged', () => renderSchedule());
+
+renderSchedule();
 }
 
 // ---- File Upload (API_CONTRACT: POST /api/plans/upload) ----
@@ -260,7 +267,9 @@ async function generateSchedule(cycleExisting = false) {
     if (data.refused) {
       generatedSchedules = [];
       currentCourses = [];
-      renderSchedule();
+      document.addEventListener('app:languageChanged', () => renderSchedule());
+
+renderSchedule();
       weeklyLoadSummary.textContent = data.refusalReason || 'Request refused by registration rules.';
       showToast(data.refusalReason || 'Request refused by registration rules.');
       return;
@@ -269,7 +278,9 @@ async function generateSchedule(cycleExisting = false) {
     generatedSchedules = data.schedules || [];
     if (generatedSchedules.length === 0) {
       currentCourses = [];
-      renderSchedule();
+      document.addEventListener('app:languageChanged', () => renderSchedule());
+
+renderSchedule();
       showToast('No rule-compliant schedules matched your request.');
       return;
     }
@@ -296,7 +307,9 @@ acceptScheduleBtn.addEventListener('click', () => {
   if (currentCourses.length === 0) return;
   isAccepted = true;
   currentCourses = currentCourses.map((c) => ({ ...c, status: 'Accepted' }));
-  renderSchedule();
+  document.addEventListener('app:languageChanged', () => renderSchedule());
+
+renderSchedule();
   showToast('Schedule accepted! You can now export or save it to your profile.');
 });
 
@@ -379,5 +392,7 @@ if (askGuideBtn && guideQuestionInput && guideAnswerBox) {
     }
   });
 }
+
+document.addEventListener('app:languageChanged', () => renderSchedule());
 
 renderSchedule();

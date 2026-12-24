@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" dir="ltr">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -7,14 +7,28 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
     <link rel="stylesheet" href="css/style.css" />
   </head>
   <body>
-    <!-- Top-Right Dark Mode Toggle -->
+    <!-- Top-Right Language + Light/Dark Mode Controls -->
     <div class="theme-toggle-wrapper">
+      <button
+        type="button"
+        id="langToggle"
+        class="lang-toggle"
+        aria-label="Switch language to Arabic"
+      >
+        <svg class="icon-globe" xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="10" />
+          <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
+          <path d="M2 12h20" />
+        </svg>
+        <span class="lang-toggle-label">العربية</span>
+      </button>
+
       <button
         type="button"
         id="darkModeToggle"
@@ -26,8 +40,8 @@
         <svg
           class="icon-moon"
           xmlns="http://www.w3.org/2000/svg"
-          width="16"
-          height="16"
+          width="15"
+          height="15"
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"
@@ -47,7 +61,7 @@
     <!-- Centered Login Layout -->
     <main class="page-container">
       <div class="login-wrapper">
-        <h1 class="login-title">Login Screen</h1>
+        <h1 class="login-title" data-i18n="login_title">Login Screen</h1>
 
         <div class="login-card">
           <form id="loginForm" novalidate>
@@ -69,14 +83,15 @@
                   <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
                   <circle cx="12" cy="7" r="4" />
                 </svg>
-                <span>User or Student ID</span>
+                <span data-i18n="login_id_label">User or Student ID</span>
               </label>
               <input
                 type="text"
                 id="studentId"
                 name="studentId"
                 class="form-input"
-                placeholder="Enter Student ID"
+                data-i18n-placeholder="login_id_placeholder"
+                placeholder="Enter Student Email or ID"
                 autocomplete="username"
                 required
               />
@@ -84,7 +99,7 @@
 
             <!-- Password -->
             <div class="form-group">
-              <label for="password" class="form-label">Password</label>
+              <label for="password" class="form-label" data-i18n="login_password_label">Password</label>
               <div class="input-with-icons">
                 <svg
                   class="input-icon-left"
@@ -161,13 +176,13 @@
             <div id="formMessage" class="form-message hidden" role="alert"></div>
 
             <!-- Submit Button -->
-            <button type="submit" id="loginBtn" class="btn-primary">
+            <button type="submit" id="loginBtn" class="btn-primary" data-i18n="login_btn">
               Log In
             </button>
 
             <!-- Forgot Password -->
             <div class="forgot-wrapper">
-              <button type="button" id="forgotPasswordBtn" class="link-btn">
+              <button type="button" id="forgotPasswordBtn" class="link-btn" data-i18n="login_forgot">
                 Forgot Password?
               </button>
             </div>
@@ -176,6 +191,7 @@
       </div>
     </main>
 
+    <script src="js/i18n.js"></script>
     <script src="js/api.js"></script>
     <script src="js/login.js"></script>
   </body>

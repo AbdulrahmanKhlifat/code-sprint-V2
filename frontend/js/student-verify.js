@@ -124,10 +124,13 @@ planFileInput.addEventListener('change', async (e) => {
 // ---- Render Parsed Courses ----
 function renderParsedCourses() {
   if (parsedCourses.length === 0) {
+    const emptyMsg = window.I18n
+      ? window.I18n.t('sv_empty_courses')
+      : 'No parsed courses yet. Upload your study plan to extract and verify courses.';
     parsedCoursesBody.innerHTML = `
       <tr>
         <td colspan="5" style="text-align:center; padding:28px; color:var(--text-muted);">
-          No parsed courses yet. Upload your study plan to extract and verify courses.
+          ${escapeHtml(emptyMsg)}
         </td>
       </tr>
     `;
@@ -231,6 +234,8 @@ async function loadExistingPlan() {
     // No active plan loaded yet
   }
 }
+
+document.addEventListener('app:languageChanged', () => renderParsedCourses());
 
 renderParsedCourses();
 loadExistingPlan();

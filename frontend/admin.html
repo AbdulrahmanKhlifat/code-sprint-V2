@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" dir="ltr">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
     <link rel="stylesheet" href="css/style.css" />
@@ -18,44 +18,60 @@
       <!-- Top Header -->
       <header class="admin-header">
         <div class="admin-header-text">
-          <h1 class="admin-title">Admin Dashboard</h1>
-          <p class="admin-subtitle">Schedule &amp; CSV Import</p>
+          <h1 class="admin-title" data-i18n="admin_title">Admin Dashboard</h1>
+          <p class="admin-subtitle" data-i18n="admin_subtitle">Schedule &amp; CSV Import</p>
         </div>
 
-        <button
-          type="button"
-          id="darkModeToggle"
-          class="theme-toggle"
-          role="switch"
-          aria-checked="false"
-          aria-label="Toggle Dark Mode"
-        >
-          <svg
-            class="icon-moon"
-            xmlns="http://www.w3.org/2000/svg"
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.8"
-            stroke-linecap="round"
-            stroke-linejoin="round"
+        <div class="topbar-controls">
+          <button
+            type="button"
+            id="langToggle"
+            class="lang-toggle"
+            aria-label="Switch language to Arabic"
           >
-            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
-          </svg>
-          <span class="theme-toggle-label">Dark Mode</span>
-          <span class="switch-track">
-            <span class="switch-thumb"></span>
-          </span>
-        </button>
+            <svg class="icon-globe" xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10" />
+              <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
+              <path d="M2 12h20" />
+            </svg>
+            <span class="lang-toggle-label">العربية</span>
+          </button>
+
+          <button
+            type="button"
+            id="darkModeToggle"
+            class="theme-toggle"
+            role="switch"
+            aria-checked="false"
+            aria-label="Toggle Dark Mode"
+          >
+            <svg
+              class="icon-moon"
+              xmlns="http://www.w3.org/2000/svg"
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+            </svg>
+            <span class="theme-toggle-label">Dark Mode</span>
+            <span class="switch-track">
+              <span class="switch-thumb"></span>
+            </span>
+          </button>
+        </div>
       </header>
 
       <!-- Card 1: Upload CSV File -->
       <section class="dashboard-card">
         <div class="card-header">
-          <h2 class="card-title">Upload CSV File</h2>
-          <p class="card-subtitle">Upload timetable file to import into schedule category</p>
+          <h2 class="card-title" data-i18n="admin_upload_title">Upload CSV File</h2>
+          <p class="card-subtitle" data-i18n="admin_upload_sub">Upload catalog or timetable CSV file to import into schedule category</p>
         </div>
 
         <div id="dropzone" class="upload-dropzone">
@@ -153,12 +169,12 @@
                 <polyline points="17 8 12 3 7 8" />
                 <line x1="12" y1="3" x2="12" y2="15" />
               </svg>
-              <span>Upload CSV</span>
+              <span data-i18n="admin_upload_btn">Upload CSV</span>
             </button>
             <p class="upload-hint">
-              Drag and drop another file or
-              <button type="button" id="browseLinkBtn" class="inline-link-btn">browse</button>
-              to replace
+              <span data-i18n="admin_drag_hint_prefix">Drag and drop another file or</span>
+              <button type="button" id="browseLinkBtn" class="inline-link-btn" data-i18n="admin_browse">browse</button>
+              <span data-i18n="admin_drag_hint_suffix">to replace</span>
             </p>
           </div>
         </div>
@@ -168,7 +184,7 @@
       <section class="dashboard-card">
         <div class="card-header">
           <div class="card-title-row">
-            <h2 class="card-title">Category for Schedule</h2>
+            <h2 class="card-title" data-i18n="admin_table_title">Category for Schedule</h2>
             <div id="categoryFilterChip" class="filter-chip">
               <svg
                 xmlns="http://www.w3.org/2000/svg"
@@ -183,7 +199,7 @@
               >
                 <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
               </svg>
-              <span>Category: Schedule</span>
+              <span data-i18n="admin_filter_chip">Category: Schedule</span>
               <button
                 type="button"
                 id="clearFilterBtn"
@@ -193,22 +209,22 @@
                 &times;
               </button>
             </div>
-            <button type="button" id="restoreFilterBtn" class="filter-restore-btn hidden">
+            <button type="button" id="restoreFilterBtn" class="filter-restore-btn hidden" data-i18n="admin_restore_filter">
               + Filter: Schedule
             </button>
           </div>
-          <p class="card-subtitle">Manage and review imported schedule data</p>
+          <p class="card-subtitle" data-i18n="admin_table_sub">Manage and review imported schedule data</p>
         </div>
 
         <div class="table-wrapper">
           <table class="schedule-table">
             <thead>
               <tr>
-                <th>Subject</th>
-                <th>Day</th>
-                <th>Time</th>
-                <th>Room</th>
-                <th>Category</th>
+                <th data-i18n="col_subject">Subject</th>
+                <th data-i18n="col_day">Day</th>
+                <th data-i18n="col_time">Time</th>
+                <th data-i18n="col_room">Room</th>
+                <th data-i18n="col_category">Category</th>
               </tr>
             </thead>
             <tbody id="scheduleTableBody">
@@ -269,6 +285,7 @@
     <!-- Subtle Toast Notification -->
     <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
+    <script src="js/i18n.js"></script>
     <script src="js/api.js"></script>
     <script src="js/admin.js"></script>
   </body>
