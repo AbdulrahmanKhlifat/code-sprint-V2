@@ -1,7 +1,10 @@
-﻿using backend.Data;
+using backend.Business;
+using backend.Data;
 using Microsoft.EntityFrameworkCore;
 
 DotNetEnv.Env.Load();
+if (File.Exists("backend.env"))
+    DotNetEnv.Env.Load("backend.env");
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -17,6 +20,7 @@ builder.Services.AddCors(options =>
         policy.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod());
 });
 
+builder.Services.AddPerson2Services();
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
