@@ -169,8 +169,8 @@ public partial class AiAdvisorService : IAiAdvisorService
             : (ArabicCharRegex().IsMatch(clean) ? "ar" : "en");
 
         var injectionAttempt = IsPromptInjection(clean);
-        var conditions = new List<UnderstoodConstraintDto>();
-        var preferences = new List<UnderstoodConstraintDto>();
+        var conditions = new List<ScheduleConstraintDto>();
+        var preferences = new List<ScheduleConstraintDto>();
 
         // 1. Target credit hours (e.g. "15 ساعة", "15 credit hours", "15 hours", "24 hours")
         int? targetCredits = null;
@@ -178,7 +178,7 @@ public partial class AiAdvisorService : IAiAdvisorService
         if (creditMatch.Success && int.TryParse(creditMatch.Groups[1].Value, out var hrs))
         {
             targetCredits = hrs;
-            conditions.Add(new UnderstoodConstraintDto(
+            conditions.Add(new ScheduleConstraintDto(
                 Key: "target_credits",
                 Value: hrs.ToString(),
                 Label: $"{hrs} credit hours",
@@ -192,7 +192,7 @@ public partial class AiAdvisorService : IAiAdvisorService
             var nextHour = avoidedHour + 1;
             var timeVal = $"{nextHour:D2}:00";
             var isSoft = IsSoftClause(noHourMatch.Value, lower);
-            var item = new UnderstoodConstraintDto(
+            var item = new ScheduleConstraintDto(
                 Key: "no_before_time",
                 Value: timeVal,
                 Label: $"No {avoidedHour}:00 lectures (start from {timeVal})",
@@ -218,7 +218,7 @@ public partial class AiAdvisorService : IAiAdvisorService
                 if (FreeDayContextRegex().IsMatch(window))
                 {
                     var isSoft = SoftPreferenceRegex().IsMatch(window);
-                    var item = new UnderstoodConstraintDto(
+                    var item = new ScheduleConstraintDto(
                         Key: "free_day",
                         Value: dayCode,
                         Label: isSoft ? $"{labelEn} free if possible" : $"No lectures on {labelEn}",

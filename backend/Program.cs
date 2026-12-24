@@ -80,7 +80,7 @@ builder.Services.AddCors(options =>
     {
         policy.WithOrigins(allowedOrigins)
             .WithMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
-            .WithHeaders("Authorization", "Content-Type", "Accept", "Accept-Language");
+            .WithHeaders("Authorization", "Content-Type", "Accept", "Accept-Language", "X-Hu-Session");
     });
 });
 

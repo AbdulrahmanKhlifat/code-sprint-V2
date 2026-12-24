@@ -11,19 +11,6 @@ public record GuideAskResponseDto(
     string AnswerAr,
     IReadOnlyList<GuideCitationDto> Citations);
 
-public record UnderstoodConstraintDto(
-    string Key,
-    string Value,
-    string Label,
-    string LabelAr);
-
-public record UnderstoodRequestDto(
-    string DetectedLanguage,
-    int? TargetCredits,
-    IReadOnlyList<UnderstoodConstraintDto> Conditions,
-    IReadOnlyList<UnderstoodConstraintDto> Preferences,
-    bool IgnoredInjectionAttempt);
-
 public record GuideStatusDto(
     bool Loaded,
     int ArticleCount,
