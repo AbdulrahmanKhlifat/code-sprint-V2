@@ -335,10 +335,13 @@ public partial class GuideIndexService : IGuideIndexService
         {
             explicitPath,
             Environment.GetEnvironmentVariable("GUIDE_PATH"),
+            Path.Combine(Directory.GetCurrentDirectory(), "data", "guide", "registration-guide.md"),
+            Path.Combine(Directory.GetCurrentDirectory(), "..", "data", "guide", "registration-guide.md"),
+            Path.Combine(Directory.GetCurrentDirectory(), "..", "..", "data", "guide", "registration-guide.md"),
+            Path.Combine(Directory.GetCurrentDirectory(), "..", "..", "..", "..", "data", "guide", "registration-guide.md"),
             Path.Combine(Directory.GetCurrentDirectory(), "guide", "registration-guide.md"),
             Path.Combine(Directory.GetCurrentDirectory(), "..", "guide", "registration-guide.md"),
-            Path.Combine(Directory.GetCurrentDirectory(), "Data", "guide", "registration-guide.md"),
-            Path.Combine(AppContext.BaseDirectory, "guide", "registration-guide.md")
+            Path.Combine(AppContext.BaseDirectory, "data", "guide", "registration-guide.md")
         };
 
         return candidates.FirstOrDefault(p => !string.IsNullOrWhiteSpace(p) && File.Exists(p));

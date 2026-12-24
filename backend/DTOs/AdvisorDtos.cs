@@ -1,11 +1,5 @@
 namespace backend.DTOs;
 
-public record GuideCitationDto(
-    int ArticleNumber,
-    int PageNumber,
-    string VerbatimQuote,
-    string? RuleCode);
-
 public record GuideAskRequestDto(
     string Question,
     string? Language = null);
