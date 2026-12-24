@@ -1,5 +1,9 @@
+using System.Text.Json;
 using backend.Business;
+using backend.Data;
+using backend.Data.Entities;
 using backend.DTOs;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 using Xunit.Abstractions;
@@ -312,17 +316,147 @@ public class Person2OfflineDatasetTests
         Assert.Null(res.InitialPlan);
     }
 
+    [Fact]
+    public void HuAvailableCoursesMapper_ParsesHuApiJsonWithArabicDaysTimesAndSeats()
+    {
+        const string sampleHuJson = """
+        {
+          "OprationResult": "1",
+          "AvailableCourses": [
+            {
+              "CourseNo": "2114041123",
+              "CourseName": "تراكيب البيانات",
+              "CreditHours": 3,
+              "SectionNo": "1",
+              "Days": "ح ث خ",
+              "Time": "09:00 - 10:00",
+              "Room": "IT-201",
+              "AvailableSeats": 12
+            },
+            {
+              "CourseNo": "2114041125",
+              "CourseName": "قواعد البيانات",
+              "CreditHours": 3,
+              "SectionNo": "2",
+              "Days": "ن ر",
+              "StartTime": "11:00",
+              "EndTime": "12:30",
+              "Capacity": 30,
+              "Registered": 30
+            }
+          ]
+        }
+        """;
+
+        using var doc = JsonDocument.Parse(sampleHuJson);
+        var parsed = HuAvailableCoursesMapper.ParseAvailableCourses(doc.RootElement, "2026-2");
+
+        Assert.Equal(2, parsed.Courses.Count);
+        Assert.Equal(2, parsed.Sections.Count);
+        Assert.Contains(parsed.Sections, s => s.CourseCode == "2114041123" && s.Days == "Sun|Tue|Thu" && s.StartTime == "09:00" && s.EndTime == "10:00" && s.Seats == 12);
+        Assert.Contains(parsed.Sections, s => s.CourseCode == "2114041125" && s.Days == "Mon|Wed" && s.Seats == 0);
+    }
+
+    [Fact]
+    public async Task ScheduleGenerator_ChecksLiveHuAvailableCoursesEndpoint_WithoutAlteringAdminCatalog()
+    {
+        const string rawFooter = "HU-RAW-FOOTER-LIVE";
+        var realPdfBytes = File.ReadAllBytes(Path.Combine(_repoRoot, "data", "report-sample", "plan-report.pdf"));
+
+        const string huAvailableJson = """
+        {
+          "OprationResult": "1",
+          "AvailableCourses": [
+            { "CourseNo": "2214041201", "CourseName": "نظم التشغيل", "CreditHours": 3, "SectionNo": "1", "Days": "Sun Tue", "Time": "09:00 - 10:30", "AvailableSeats": 15 },
+            { "CourseNo": "2214041202", "CourseName": "شبكات الحاسوب", "CreditHours": 3, "SectionNo": "1", "Days": "Mon Wed", "Time": "09:00 - 10:30", "AvailableSeats": 10 },
+            { "CourseNo": "2214041203", "CourseName": "هندسة البرمجيات", "CreditHours": 3, "SectionNo": "1", "Days": "Sun Tue", "Time": "11:00 - 12:30", "AvailableSeats": 20 },
+            { "CourseNo": "2214041204", "CourseName": "الذكاء الاصطناعي", "CreditHours": 3, "SectionNo": "1", "Days": "Mon Wed", "Time": "11:00 - 12:30", "AvailableSeats": 8 }
+          ]
+        }
+        """;
+
+        using var doc = JsonDocument.Parse(huAvailableJson);
+        var stubPortal = new StubHuPortalService(rawFooter, (true, realPdfBytes, null), doc.RootElement.Clone());
+        var huAuth = new HuStudentAuthService(stubPortal, new PlanParserService(new PiiRedactorService()));
+
+        await huAuth.StartRegistrationAsync(new HuRegisterStartRequestDto("2232899", "0790000099", "Pass123!", "HU Student"));
+        var (_, verifyRes) = await huAuth.VerifyRegistrationAsync(new HuRegisterVerifyRequestDto("2232899", "123456"));
+        var callsAfterRegister = stubPortal.AvailableCoursesCallCount;
+
+        var dbOptions = new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase($"hu-avail-sync-{Guid.NewGuid()}")
+            .Options;
+
+        await using var db = new AppDbContext(dbOptions);
+        var studentId = verifyRes.StudentId!.Value;
+
+        // Seed untouched admin catalog with a completely different course
+        db.DatasetMetadata.Add(new DatasetMetadata { TermCode = "2026-2", DatasetType = "catalog", FileName = "admin-catalog.csv", RecordCount = 1, IsActive = true });
+        db.Courses.Add(new Course { TermCode = "2026-2", Code = "ADMIN999", Name = "Admin Only Course", Credits = 3, Difficulty = 2 });
+        db.Sections.Add(new Section { TermCode = "2026-2", CourseCode = "ADMIN999", MatchedCatalogCode = "ADMIN999", SectionNumber = "1", Days = "Sun|Tue", StartTime = "08:00", EndTime = "09:30", Seats = 20 });
+
+        var plan = new StudentPlan
+        {
+            Id = Guid.NewGuid(),
+            StudentId = studentId,
+            FileName = "hu-plan.pdf",
+            Status = "confirmed",
+            IsConfirmed = true,
+            CalculatedGpa = 3.20m,
+            CalculatedCompletedHours = 60,
+            IsOnProbation = false
+        };
+        db.StudentPlans.Add(plan);
+        await db.SaveChangesAsync();
+
+        var guidePath = Path.Combine(_repoRoot, "data", "guide", "registration-guide.md");
+        var rulesEngine = new RulesEngineService(guidePath);
+        var eligibility = new EligibilityService(db, rulesEngine, huAuth);
+        var generator = new ScheduleGeneratorService(db, eligibility, rulesEngine, new InputGuardService(), null, huAuth);
+
+        var eligResult = await eligibility.GetEligibilityForStudentAsync(plan.Id, studentId, verifyRes.SessionToken);
+        Assert.Equal(EligibilityAccessStatus.Ok, eligResult.Status);
+        Assert.Equal("hu_available_courses", eligResult.Data!.CatalogSource);
+        Assert.Equal(4, eligResult.Data.Allowed.Count);
+        Assert.Contains(eligResult.Data.Allowed, c => c.CourseCode == "2214041201");
+
+        var genResult = await generator.GenerateForStudentAsync(
+            plan.Id,
+            studentId,
+            new GenerateScheduleRequest(Prompt: "I want 12 credits", TargetCredits: 12),
+            verifyRes.SessionToken);
+
+        Assert.Equal(EligibilityAccessStatus.Ok, genResult.Status);
+        Assert.Equal("hu_available_courses", genResult.Data!.CatalogSource);
+        Assert.False(genResult.Data.Refused);
+        Assert.NotEmpty(genResult.Data.Schedules);
+        Assert.Equal(12, genResult.Data.Schedules[0].TotalCredits);
+        Assert.All(genResult.Data.Schedules[0].Sections, s => Assert.StartsWith("221404", s.CourseCode));
+        Assert.True(stubPortal.AvailableCoursesCallCount > callsAfterRegister, "Schedule generator must check live availablecoursesinplan API.");
+
+        // Confirm admin DB catalog was NOT modified
+        var dbCourses = await db.Courses.AsNoTracking().ToListAsync();
+        Assert.Single(dbCourses);
+        Assert.Equal("ADMIN999", dbCourses[0].Code);
+    }
+
     private sealed class StubHuPortalService : IHuPortalService
     {
         private readonly string _footerToReturn;
         private readonly (bool Success, byte[]? PdfBytes, string? ErrorMessage) _pdfResult;
+        private readonly JsonElement? _availableCoursesPayload;
 
         public string? LastFooterUsedForPdf { get; private set; }
+        public int AvailableCoursesCallCount { get; private set; }
 
-        public StubHuPortalService(string footerToReturn, (bool Success, byte[]? PdfBytes, string? ErrorMessage) pdfResult)
+        public StubHuPortalService(
+            string footerToReturn,
+            (bool Success, byte[]? PdfBytes, string? ErrorMessage) pdfResult,
+            JsonElement? availableCoursesPayload = null)
         {
             _footerToReturn = footerToReturn;
             _pdfResult = pdfResult;
+            _availableCoursesPayload = availableCoursesPayload;
         }
 
         public Task<HuOtpResponseDto> RequestOtpAsync(string studentNumber, string mobile, CancellationToken ct = default) =>
@@ -331,8 +465,11 @@ public class Person2OfflineDatasetTests
         public Task<HuVerifyOtpResponseDto> VerifyOtpAsync(string studentNumber, string otp, CancellationToken ct = default) =>
             Task.FromResult(new HuVerifyOtpResponseDto(true, _footerToReturn, "OK", "تم"));
 
-        public Task<HuAvailableCoursesResponseDto> GetAvailableCoursesAsync(string studentNumber, string footerKey, CancellationToken ct = default) =>
-            Task.FromResult(new HuAvailableCoursesResponseDto(true, null, null));
+        public Task<HuAvailableCoursesResponseDto> GetAvailableCoursesAsync(string studentNumber, string footerKey, CancellationToken ct = default)
+        {
+            AvailableCoursesCallCount++;
+            return Task.FromResult(new HuAvailableCoursesResponseDto(true, _availableCoursesPayload, null));
+        }
 
         public Task<(bool Success, byte[]? PdfBytes, string? ErrorMessage)> DownloadAcademicPlanPdfAsync(
             string studentNumber,

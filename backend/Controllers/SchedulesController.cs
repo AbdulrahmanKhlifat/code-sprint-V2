@@ -30,14 +30,18 @@ public class SchedulesController : ControllerBase
     /// </summary>
     [HttpPost("/api/plans/{planId:guid}/schedules/generate")]
     [EnableRateLimiting("generate")]
-    public async Task<IActionResult> GenerateSchedules(Guid planId, [FromBody] GenerateScheduleRequest request)
+    public async Task<IActionResult> GenerateSchedules(
+        Guid planId,
+        [FromBody] GenerateScheduleRequest request,
+        [FromHeader(Name = "X-Hu-Session")] string? huSessionToken,
+        CancellationToken ct)
     {
         if (!User.TryGetUserId(out var userId))
         {
             return Unauthorized();
         }
 
-        var result = await _scheduleGenerator.GenerateForStudentAsync(planId, userId, request);
+        var result = await _scheduleGenerator.GenerateForStudentAsync(planId, userId, request, huSessionToken, ct);
 
         return result.Status switch
         {

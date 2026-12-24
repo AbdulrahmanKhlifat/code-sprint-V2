@@ -32,11 +32,13 @@ public class EligibilityService
 
     private readonly AppDbContext? _db;
     private readonly RulesEngineService _rulesEngine;
+    private readonly IHuStudentAuthService? _huAuth;
 
-    public EligibilityService(AppDbContext db, RulesEngineService rulesEngine)
+    public EligibilityService(AppDbContext db, RulesEngineService rulesEngine, IHuStudentAuthService? huAuth = null)
     {
         _db = db;
         _rulesEngine = rulesEngine;
+        _huAuth = huAuth;
     }
 
     public EligibilityService(RulesEngineService rulesEngine)
@@ -46,7 +48,9 @@ public class EligibilityService
 
     public async Task<EligibilityAccessResult<EligibilityResponse>> GetEligibilityForStudentAsync(
         Guid planId,
-        Guid currentUserId)
+        Guid currentUserId,
+        string? huSessionToken = null,
+        CancellationToken ct = default)
     {
         if (_db is null)
             throw new InvalidOperationException("Database context is required.");
@@ -98,14 +102,41 @@ public class EligibilityService
         var catalogCourses = await _db.Courses
             .AsNoTracking()
             .Where(c => c.TermCode == activeTerm)
-            .ToListAsync();
+            .ToListAsync(ct);
 
         var offeredSections = await _db.Sections
             .AsNoTracking()
             .Where(s => s.TermCode == activeTerm)
-            .ToListAsync();
+            .ToListAsync(ct);
 
-        var response = Evaluate(plan, activeTerm, catalogCourses, offeredSections);
+        var catalogSource = "admin_catalog";
+        if (_huAuth is not null)
+        {
+            var huCatalog = await _huAuth.GetSyncedAvailableCoursesAsync(
+                huSessionToken,
+                currentUserId,
+                activeTerm,
+                forceRefresh: false,
+                ct);
+
+            var (effectiveCourses, effectiveSections, syncedWithHu) = HuAvailableCoursesMapper.MergeWithAdminCatalog(
+                catalogCourses,
+                offeredSections,
+                huCatalog,
+                activeTerm);
+
+            if (syncedWithHu)
+            {
+                catalogCourses = effectiveCourses;
+                offeredSections = effectiveSections;
+                catalogSource = "hu_available_courses";
+            }
+        }
+
+        var response = Evaluate(plan, activeTerm, catalogCourses, offeredSections) with
+        {
+            CatalogSource = catalogSource
+        };
         return new EligibilityAccessResult<EligibilityResponse>(EligibilityAccessStatus.Ok, response);
     }
 

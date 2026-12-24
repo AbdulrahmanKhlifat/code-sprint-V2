@@ -37,4 +37,5 @@ public record EligibilityResponse(
     StudentStandingSummaryDto StudentSummary,
     IReadOnlyList<CourseEligibilityItemDto> Allowed,
     IReadOnlyList<CourseEligibilityItemDto> Conditional,
-    IReadOnlyList<CourseEligibilityItemDto> Blocked);
+    IReadOnlyList<CourseEligibilityItemDto> Blocked,
+    string CatalogSource = "admin_catalog");

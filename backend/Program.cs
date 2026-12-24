@@ -52,13 +52,15 @@ builder.Services.AddScoped(sp => new RulesEngineService(
     sp.GetRequiredService<IWebHostEnvironment>()));
 builder.Services.AddScoped(sp => new EligibilityService(
     sp.GetRequiredService<AppDbContext>(),
-    sp.GetRequiredService<RulesEngineService>()));
+    sp.GetRequiredService<RulesEngineService>(),
+    sp.GetService<IHuStudentAuthService>()));
 builder.Services.AddScoped(sp => new ScheduleGeneratorService(
     sp.GetRequiredService<AppDbContext>(),
     sp.GetRequiredService<EligibilityService>(),
     sp.GetRequiredService<RulesEngineService>(),
     sp.GetRequiredService<InputGuardService>(),
-    sp.GetRequiredService<IAiAdvisorService>()));
+    sp.GetRequiredService<IAiAdvisorService>(),
+    sp.GetService<IHuStudentAuthService>()));
 
 builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)

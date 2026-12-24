@@ -20,14 +20,17 @@ public class EligibilityController : ControllerBase
     /// J3 "What Can I Take?" endpoint with S3 student isolation and J2 confirmed-plan enforcement.
     /// </summary>
     [HttpGet]
-    public async Task<IActionResult> GetEligibility(Guid planId)
+    public async Task<IActionResult> GetEligibility(
+        Guid planId,
+        [FromHeader(Name = "X-Hu-Session")] string? huSessionToken,
+        CancellationToken ct)
     {
         if (!User.TryGetUserId(out var userId))
         {
             return Unauthorized();
         }
 
-        var result = await _eligibilityService.GetEligibilityForStudentAsync(planId, userId);
+        var result = await _eligibilityService.GetEligibilityForStudentAsync(planId, userId, huSessionToken, ct);
 
         return result.Status switch
         {

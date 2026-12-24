@@ -29,6 +29,7 @@ let generatedSchedules = [];
 let activeScheduleIndex = 0;
 let currentCourses = [];
 let isAccepted = false;
+let lastCatalogSource = 'admin_catalog';
 let toastTimer = null;
 
 // ---- Dark Mode ----
@@ -125,10 +126,9 @@ function selectScheduleOption(index) {
   activeScheduleIndex = index;
   isAccepted = false;
   currentCourses = mapScheduleOption(schedule);
-  weeklyLoadSummary.textContent = `Weekly load: ${schedule.totalCredits || 0} Credits · ${currentCourses.length} Courses · Option ${index + 1} of ${generatedSchedules.length}`;
-  document.addEventListener('app:languageChanged', () => renderSchedule());
-
-renderSchedule();
+  const huNote = lastCatalogSource === 'hu_available_courses' ? ' · Synced with HU availablecoursesinplan' : '';
+  weeklyLoadSummary.textContent = `Weekly load: ${schedule.totalCredits || 0} Credits · ${currentCourses.length} Courses · Option ${index + 1} of ${generatedSchedules.length}${huNote}`;
+  renderSchedule();
 }
 
 // ---- File Upload (API_CONTRACT: POST /api/plans/upload) ----
@@ -235,6 +235,7 @@ async function generateSchedule(cycleExisting = false) {
         acceptPartialHours: false,
       }),
     });
+    lastCatalogSource = data.catalogSource || 'admin_catalog';
 
     if (understoodPanel) {
       const conds = (data.understood?.conditions || []).map((c) => escapeHtml(c.label || c.value));

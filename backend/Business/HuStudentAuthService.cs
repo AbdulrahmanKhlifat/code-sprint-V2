@@ -36,6 +36,13 @@ public interface IHuStudentAuthService
         string? sessionToken,
         CancellationToken ct = default,
         Guid? studentId = null);
+
+    Task<HuParsedCatalog?> GetSyncedAvailableCoursesAsync(
+        string? sessionToken,
+        Guid? studentId,
+        string termCode,
+        bool forceRefresh = false,
+        CancellationToken ct = default);
 }
 
 /// <summary>
@@ -167,10 +174,37 @@ public class HuStudentAuthService : IHuStudentAuthService
 
         var plaintextFooter = verifyResult.FooterKey.Trim();
 
-        // 1. Fetch & parse the online academic progress PDF using the plaintext Footer key BEFORE encryption
+        // 1. Fetch & parse the online academic progress PDF + availablecoursesinplan using the plaintext Footer key BEFORE encryption
         ParsedPlanResponseDto? initialPlan = null;
         byte[]? fetchedPdfBytes = null;
+        HuParsedCatalog? initialAvailableCourses = null;
+
         var activeCatalog = await TryGetActiveCatalogCodesAsync(ct);
+
+        // Pre-fetch availablecoursesinplan so HU course codes are recognized during plan parsing & ready for scheduling
+        try
+        {
+            var availRes = await _huPortal.GetAvailableCoursesAsync(stdNo, plaintextFooter, ct);
+            if (availRes.Success && availRes.RawCourses.HasValue)
+            {
+                var parsedAvail = HuAvailableCoursesMapper.ParseAvailableCourses(availRes.RawCourses.Value, "2026-2");
+                if (parsedAvail.Courses.Count > 0)
+                {
+                    initialAvailableCourses = parsedAvail;
+                    if (activeCatalog is not null)
+                    {
+                        var combined = new HashSet<string>(activeCatalog, StringComparer.OrdinalIgnoreCase);
+                        foreach (var code in parsedAvail.CourseCodes) combined.Add(code);
+                        activeCatalog = combined;
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // Non-fatal: schedule generator will check availablecoursesinplan again live
+        }
+
         var (pdfOk, pdfBytes, _) = await _huPortal.DownloadAcademicPlanPdfAsync(stdNo, plaintextFooter, ct);
         if (pdfOk && pdfBytes is not null)
         {
@@ -208,6 +242,8 @@ public class HuStudentAuthService : IHuStudentAuthService
             EncryptedFooterKey: encryptedFooter,
             CachedPlan: hasParsedCourses ? initialPlan : null,
             CachedPdfBytes: fetchedPdfBytes,
+            CachedAvailableCourses: initialAvailableCourses,
+            AvailableCoursesFetchedAt: initialAvailableCourses is not null ? DateTime.UtcNow : null,
             RegisteredAt: DateTime.UtcNow);
 
         _accountsByStdNo[stdNo] = account;
@@ -395,7 +431,65 @@ public class HuStudentAuthService : IHuStudentAuthService
 
         var footerKey = DecryptSecret(account!.EncryptedFooterKey);
         var res = await _huPortal.GetAvailableCoursesAsync(account.StudentNumber, footerKey, ct);
+        if (res.Success && res.RawCourses.HasValue)
+        {
+            var parsed = HuAvailableCoursesMapper.ParseAvailableCourses(res.RawCourses.Value, "2026-2");
+            if (parsed.Courses.Count > 0)
+            {
+                _accountsByStdNo[account.StudentNumber] = account with
+                {
+                    CachedAvailableCourses = parsed,
+                    AvailableCoursesFetchedAt = DateTime.UtcNow
+                };
+            }
+        }
         return res.Success ? (200, res) : (502, res);
+    }
+
+    public async Task<HuParsedCatalog?> GetSyncedAvailableCoursesAsync(
+        string? sessionToken,
+        Guid? studentId,
+        string termCode,
+        bool forceRefresh = false,
+        CancellationToken ct = default)
+    {
+        if (!TryGetAccountBySessionOrStudentId(sessionToken, studentId, out var account) || account is null)
+        {
+            return null;
+        }
+
+        if (!forceRefresh &&
+            account.CachedAvailableCourses is { Courses.Count: > 0 } &&
+            account.AvailableCoursesFetchedAt.HasValue &&
+            DateTime.UtcNow - account.AvailableCoursesFetchedAt.Value < TimeSpan.FromMinutes(5))
+        {
+            return account.CachedAvailableCourses;
+        }
+
+        try
+        {
+            var footerKey = DecryptSecret(account.EncryptedFooterKey);
+            var res = await _huPortal.GetAvailableCoursesAsync(account.StudentNumber, footerKey, ct);
+            if (res.Success && res.RawCourses.HasValue)
+            {
+                var parsed = HuAvailableCoursesMapper.ParseAvailableCourses(res.RawCourses.Value, termCode);
+                if (parsed.Courses.Count > 0)
+                {
+                    _accountsByStdNo[account.StudentNumber] = account with
+                    {
+                        CachedAvailableCourses = parsed,
+                        AvailableCoursesFetchedAt = DateTime.UtcNow
+                    };
+                    return parsed;
+                }
+            }
+        }
+        catch
+        {
+            // Fall back cleanly to cached HU courses or admin catalog on transient HU portal errors
+        }
+
+        return account.CachedAvailableCourses;
     }
 
     private bool TryGetAccountBySessionOrStudentId(
@@ -611,5 +705,7 @@ public class HuStudentAuthService : IHuStudentAuthService
         string EncryptedFooterKey,
         ParsedPlanResponseDto? CachedPlan,
         byte[]? CachedPdfBytes,
+        HuParsedCatalog? CachedAvailableCourses,
+        DateTime? AvailableCoursesFetchedAt,
         DateTime RegisteredAt);
 }

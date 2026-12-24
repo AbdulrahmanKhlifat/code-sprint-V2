@@ -37,19 +37,22 @@ public class ScheduleGeneratorService
     private readonly RulesEngineService _rulesEngine;
     private readonly InputGuardService _inputGuard;
     private readonly IAiAdvisorService? _aiAdvisor;
+    private readonly IHuStudentAuthService? _huAuth;
 
     public ScheduleGeneratorService(
         AppDbContext db,
         EligibilityService eligibilityService,
         RulesEngineService rulesEngine,
         InputGuardService? inputGuard = null,
-        IAiAdvisorService? aiAdvisor = null)
+        IAiAdvisorService? aiAdvisor = null,
+        IHuStudentAuthService? huAuth = null)
     {
         _db = db;
         _eligibilityService = eligibilityService;
         _rulesEngine = rulesEngine;
         _inputGuard = inputGuard ?? new InputGuardService();
         _aiAdvisor = aiAdvisor;
+        _huAuth = huAuth;
     }
 
     public ScheduleGeneratorService(
@@ -67,7 +70,9 @@ public class ScheduleGeneratorService
     public async Task<EligibilityAccessResult<GenerateScheduleResponse>> GenerateForStudentAsync(
         Guid planId,
         Guid currentUserId,
-        GenerateScheduleRequest request)
+        GenerateScheduleRequest request,
+        string? huSessionToken = null,
+        CancellationToken ct = default)
     {
         if (_db is null)
             throw new InvalidOperationException("Database context is required.");
@@ -119,12 +124,38 @@ public class ScheduleGeneratorService
         var catalogCourses = await _db.Courses
             .AsNoTracking()
             .Where(c => c.TermCode == activeTerm)
-            .ToListAsync();
+            .ToListAsync(ct);
 
         var offeredSections = await _db.Sections
             .AsNoTracking()
             .Where(s => s.TermCode == activeTerm)
-            .ToListAsync();
+            .ToListAsync(ct);
+
+        // Live sync with HU availablecoursesinplan API when an HU student builds a schedule
+        // (leaves admin-uploaded DB catalog untouched and falls back cleanly for non-HU students)
+        var catalogSource = "admin_catalog";
+        if (_huAuth is not null)
+        {
+            var huCatalog = await _huAuth.GetSyncedAvailableCoursesAsync(
+                huSessionToken,
+                currentUserId,
+                activeTerm,
+                forceRefresh: true,
+                ct);
+
+            var (effectiveCourses, effectiveSections, syncedWithHu) = HuAvailableCoursesMapper.MergeWithAdminCatalog(
+                catalogCourses,
+                offeredSections,
+                huCatalog,
+                activeTerm);
+
+            if (syncedWithHu)
+            {
+                catalogCourses = effectiveCourses;
+                offeredSections = effectiveSections;
+                catalogSource = "hu_available_courses";
+            }
+        }
 
         // Route natural-language prompts through Person 2's S4+S6 AiAdvisorService NLU when structured constraints were not supplied
         var effectiveRequest = request;
@@ -151,7 +182,10 @@ public class ScheduleGeneratorService
             };
         }
 
-        var response = Generate(plan, activeTerm, catalogCourses, offeredSections, effectiveRequest);
+        var response = Generate(plan, activeTerm, catalogCourses, offeredSections, effectiveRequest) with
+        {
+            CatalogSource = catalogSource
+        };
 
         // Persist valid generated schedules owned by currentUserId so GET /api/schedules/{scheduleId} works with S3
         if (!response.Refused && response.Schedules.Count > 0)

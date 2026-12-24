@@ -106,4 +106,5 @@ public record GenerateScheduleResponse(
     string? ConflictExplanation,
     string? ConflictExplanationAr,
     IReadOnlyList<GeneratedScheduleOptionDto> Schedules,
-    IReadOnlyList<GuideCitationDto> Citations);
+    IReadOnlyList<GuideCitationDto> Citations,
+    string CatalogSource = "admin_catalog");

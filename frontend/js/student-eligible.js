@@ -14,6 +14,7 @@ const kpiAvailableCredits = document.getElementById('kpiAvailableCredits');
 
 let allowedCourses = [];
 let blockedCourses = [];
+let catalogSource = 'admin_catalog';
 
 // ---- Dark Mode ----
 function applyTheme(isDark) {
@@ -68,9 +69,13 @@ function updateCounts() {
       : `${blockedCourses.length} Restricted`;
   }
   if (eligibleFooterText) {
+    const huSuffix =
+      catalogSource === 'hu_available_courses'
+        ? (isAr ? ' · متزامن مع بوابة الجامعة (availablecoursesinplan)' : ' · Synced live with HU availablecoursesinplan')
+        : '';
     eligibleFooterText.textContent = isAr
-      ? `جاهز لبناء الجدول · ${totalCredits} ساعة متاحة`
-      : `Ready to schedule · ${totalCredits} total credits available`;
+      ? `جاهز لبناء الجدول · ${totalCredits} ساعة متاحة${huSuffix}`
+      : `Ready to schedule · ${totalCredits} total credits available${huSuffix}`;
   }
 }
 
@@ -162,6 +167,7 @@ async function loadEligibility() {
 
   try {
     const data = await ApiClient.request(`/plans/${planId}/eligibility`, { method: 'GET' });
+    catalogSource = data.catalogSource || 'admin_catalog';
     const combinedAllowed = [...(data.allowed || []), ...(data.conditional || [])];
 
     allowedCourses = combinedAllowed.map((c) => {

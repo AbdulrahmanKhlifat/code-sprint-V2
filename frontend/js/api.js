@@ -21,6 +21,7 @@
   function clearAuth() {
     localStorage.removeItem('authToken');
     localStorage.removeItem('currentUser');
+    localStorage.removeItem('huSessionToken');
   }
 
   function getCurrentUser() {
@@ -45,6 +46,10 @@
     const token = getToken();
     if (token) {
       headers.Authorization = `Bearer ${token}`;
+    }
+    const huSession = localStorage.getItem('huSessionToken');
+    if (huSession && !headers['X-Hu-Session']) {
+      headers['X-Hu-Session'] = huSession;
     }
     if (!isFormData && !headers['Content-Type']) {
       headers['Content-Type'] = 'application/json';
