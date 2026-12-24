@@ -1,0 +1,190 @@
+using System.Security.Claims;
+using backend.Business;
+using backend.DTOs;
+using Microsoft.AspNetCore.Mvc;
+
+namespace backend.Controllers;
+
+/// <summary>
+/// Student-only Hashemite University (HU) Portal authentication & academic plan sync.
+/// - New students register ONCE with StudentNumber + Mobile + Password -> receive OTP ONCE.
+/// - Returning students log in with StudentNumber + Password ONLY (zero OTP / zero HU calls).
+/// - Admins and Advisors are strictly blocked (403 Forbidden) from all student data here.
+/// </summary>
+[ApiController]
+[Route("api/hu")]
+public class HuPortalController : ControllerBase
+{
+    private readonly IHuStudentAuthService _huAuth;
+    private readonly IHuPortalService _huPortal;
+    private readonly IPlanParserService _planParser;
+
+    public HuPortalController(
+        IHuStudentAuthService huAuth,
+        IHuPortalService huPortal,
+        IPlanParserService planParser)
+    {
+        _huAuth = huAuth;
+        _huPortal = huPortal;
+        _planParser = planParser;
+    }
+
+    // =========================================================================
+    // ONE-TIME OTP REGISTRATION & PASSWORD-ONLY LOGIN (Recommended Flow)
+    // =========================================================================
+
+    /// <summary>
+    /// New student registration Step 1: submit StudentNumber + Mobile + Password.
+    /// Sends OTP ONCE via HU checkUserphone. Rejects already-registered students (409).
+    /// </summary>
+    [HttpPost("register/start")]
+    public async Task<IActionResult> StartRegistration([FromBody] HuRegisterStartRequestDto req, CancellationToken ct)
+    {
+        if (IsForbiddenRoleForStudentData())
+            return ForbiddenAdminPrivacy();
+
+        var (status, response) = await _huAuth.StartRegistrationAsync(req, ct);
+        return StatusCode(status, response);
+    }
+
+    /// <summary>
+    /// New student registration Step 2: submit StudentNumber + OTP ONCE.
+    /// Verifies via HU getnewkey, encrypts GeneratedKey (Footer) at rest, fetches & caches plan PDF once,
+    /// and returns a session token + parsed draft plan.
+    /// </summary>
+    [HttpPost("register/verify")]
+    public async Task<IActionResult> VerifyRegistration([FromBody] HuRegisterVerifyRequestDto req, CancellationToken ct)
+    {
+        if (IsForbiddenRoleForStudentData())
+            return ForbiddenAdminPrivacy();
+
+        var (status, response) = await _huAuth.VerifyRegistrationAsync(req, ct);
+        return StatusCode(status, response);
+    }
+
+    /// <summary>
+    /// Returning student login: StudentNumber + Password ONLY.
+    /// Zero OTPs and zero calls to HU servers.
+    /// </summary>
+    [HttpPost("login")]
+    public IActionResult Login([FromBody] HuLoginRequestDto req)
+    {
+        if (IsForbiddenRoleForStudentData())
+            return ForbiddenAdminPrivacy();
+
+        var (status, response) = _huAuth.LoginWithPassword(req);
+        return StatusCode(status, response);
+    }
+
+    /// <summary>
+    /// Returns the logged-in student's cached academic plan (0 HU server calls).
+    /// Pass student session token in header: X-Hu-Session.
+    /// </summary>
+    [HttpGet("my-plan")]
+    public async Task<IActionResult> GetMyPlan(
+        [FromHeader(Name = "X-Hu-Session")] string? sessionToken,
+        CancellationToken ct)
+    {
+        if (IsForbiddenRoleForStudentData())
+            return ForbiddenAdminPrivacy();
+
+        var (status, response) = await _huAuth.GetOrRefreshPlanAsync(sessionToken ?? string.Empty, forceRefresh: false, ct);
+        return StatusCode(status, response);
+    }
+
+    /// <summary>
+    /// Explicitly refreshes the logged-in student's academic plan from HU using their encrypted FooterKey.
+    /// </summary>
+    [HttpPost("my-plan/refresh")]
+    public async Task<IActionResult> RefreshMyPlan(
+        [FromHeader(Name = "X-Hu-Session")] string? sessionToken,
+        CancellationToken ct)
+    {
+        if (IsForbiddenRoleForStudentData())
+            return ForbiddenAdminPrivacy();
+
+        var (status, response) = await _huAuth.GetOrRefreshPlanAsync(sessionToken ?? string.Empty, forceRefresh: true, ct);
+        return StatusCode(status, response);
+    }
+
+    /// <summary>
+    /// Fetches available courses in plan for the logged-in student using their stored encrypted FooterKey.
+    /// </summary>
+    [HttpGet("available-courses")]
+    public async Task<IActionResult> GetMyAvailableCourses(
+        [FromHeader(Name = "X-Hu-Session")] string? sessionToken,
+        CancellationToken ct)
+    {
+        if (IsForbiddenRoleForStudentData())
+            return ForbiddenAdminPrivacy();
+
+        var (status, response) = await _huAuth.GetAvailableCoursesAsync(sessionToken ?? string.Empty, ct);
+        return StatusCode(status, response);
+    }
+
+    // =========================================================================
+    // DIRECT STATELESS SYNC (Optional utility if caller already holds a FooterKey)
+    // =========================================================================
+
+    [HttpPost("sync-plan")]
+    public async Task<IActionResult> SyncAcademicPlanDirect([FromBody] HuSessionRequestDto req, CancellationToken ct)
+    {
+        if (IsForbiddenRoleForStudentData())
+            return ForbiddenAdminPrivacy();
+
+        if (string.IsNullOrWhiteSpace(req.StudentNumber) || string.IsNullOrWhiteSpace(req.FooterKey))
+        {
+            return BadRequest(new ApiErrorResponse(new ApiErrorBody(
+                "INVALID_INPUT",
+                "Student number and FooterKey are required.",
+                "الرقم الجامعي ومفتاح الجلسة مطلوبان.",
+                [])));
+        }
+
+        var (success, pdfBytes, error) = await _huPortal.DownloadAcademicPlanPdfAsync(req.StudentNumber, req.FooterKey, ct);
+        if (!success || pdfBytes is null)
+        {
+            return StatusCode(502, new HuSyncPlanResponseDto(
+                Success: false,
+                Source: "hu_portal",
+                FromCache: false,
+                Plan: null,
+                Message: error ?? "Failed to fetch academic plan PDF from HU portal.",
+                MessageAr: "تعذر جلب ملف الخطة الدراسية من بوابة الجامعة الهاشمية."));
+        }
+
+        var piiContext = new PiiRedactionContext(
+            StudentName: User.FindFirstValue(ClaimTypes.Name),
+            UniversityNumber: req.StudentNumber);
+
+        var parsedPlan = _planParser.ParsePdf(pdfBytes, piiContext);
+
+        return Ok(new HuSyncPlanResponseDto(
+            Success: true,
+            Source: "hu_portal",
+            FromCache: false,
+            Plan: parsedPlan,
+            Message: "Academic plan fetched from HU portal and parsed. Please review and confirm.",
+            MessageAr: "تم جلب الخطة الدراسية من بوابة الجامعة وتحليلها بنجاح. يرجى المراجعة والتأكيد."));
+    }
+
+    /// <summary>
+    /// Enforces strict student-only confidentiality: admins and advisors can NEVER access
+    /// student academic plans, student numbers, or HU portal endpoints.
+    /// </summary>
+    private bool IsForbiddenRoleForStudentData()
+    {
+        var role = User.FindFirstValue(ClaimTypes.Role)
+            ?? User.FindFirstValue("role")
+            ?? Request.Headers["X-User-Role"].FirstOrDefault();
+
+        return !string.IsNullOrWhiteSpace(role) &&
+               !role.Equals("student", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private ObjectResult ForbiddenAdminPrivacy() => StatusCode(403, new ApiErrorResponse(new ApiErrorBody(
+        "FORBIDDEN_STUDENT_PRIVACY",
+        "Admins and advisors are not permitted to access student numbers, HU portal sessions, or personal academic plans.",
+        "لا يُسمح للمشرفين أو الإداريين بالوصول إلى الأرقام الجامعية أو الخطط الدراسية الخاصة بالطلاب حفاظاً على الخصوصية.",
+        [])));
+}
