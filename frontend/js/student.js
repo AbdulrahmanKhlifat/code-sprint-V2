@@ -17,6 +17,12 @@ const suggestedScheduleBody = document.getElementById('suggestedScheduleBody');
 const weeklyLoadSummary = document.getElementById('weeklyLoadSummary');
 const exportCalendarBtn = document.getElementById('exportCalendarBtn');
 const saveProfileBtn = document.getElementById('saveProfileBtn');
+const understoodPanel = document.getElementById('understoodPanel');
+const understoodSummary = document.getElementById('understoodSummary');
+const citationsSummary = document.getElementById('citationsSummary');
+const guideQuestionInput = document.getElementById('guideQuestionInput');
+const askGuideBtn = document.getElementById('askGuideBtn');
+const guideAnswerBox = document.getElementById('guideAnswerBox');
 const toastEl = document.getElementById('toast');
 
 let generatedSchedules = [];
@@ -223,6 +229,34 @@ async function generateSchedule(cycleExisting = false) {
       }),
     });
 
+    if (understoodPanel) {
+      const conds = (data.understood?.conditions || []).map((c) => escapeHtml(c.label || c.value));
+      const prefs = (data.understood?.preferences || []).map((p) => escapeHtml(p.label || p.value));
+      const cites = (data.citations || data.schedules?.[0]?.citations || []);
+
+      understoodPanel.classList.remove('hidden');
+      if (data.refused) {
+        understoodSummary.innerHTML = `<strong style="color:#dc2626;">Refused (${escapeHtml(data.refusalCode || 'RULE_VIOLATION')}):</strong> ${escapeHtml(data.refusalReason || '')}`;
+      } else {
+        const conflictNote = data.conflictExplanation ? `<div style="color:#d97706; margin-top:4px;">${escapeHtml(data.conflictExplanation)}</div>` : '';
+        const partialNote = data.partialHoursProposal ? `<div style="color:#d97706; margin-top:4px;">${escapeHtml(data.partialHoursProposal.reason || '')}</div>` : '';
+        understoodSummary.innerHTML =
+          `<strong>What I Understood:</strong> ` +
+          `<span><strong>Conditions (Hard):</strong> ${conds.length ? conds.join(' · ') : 'Standard rules (R1–R9)'}</span> | ` +
+          `<span><strong>Preferences (Soft):</strong> ${prefs.length ? prefs.join(' · ') : 'None'}</span>` +
+          conflictNote + partialNote;
+      }
+
+      citationsSummary.innerHTML = cites.length
+        ? cites
+            .map(
+              (c) =>
+                `<div><strong>Article ${c.articleNumber} (p.${c.pageNumber}):</strong> &ldquo;${escapeHtml(c.verbatimQuote)}&rdquo;</div>`
+            )
+            .join('')
+        : '';
+    }
+
     if (data.refused) {
       generatedSchedules = [];
       currentCourses = [];
@@ -309,5 +343,41 @@ saveProfileBtn.addEventListener('click', () => {
   localStorage.setItem('savedStudentSchedule', JSON.stringify(currentCourses));
   showToast('Schedule saved to your student profile!');
 });
+
+// ---- Registration Guide Q&A (API_CONTRACT: POST /api/guide/ask) ----
+if (askGuideBtn && guideQuestionInput && guideAnswerBox) {
+  askGuideBtn.addEventListener('click', async () => {
+    const question = guideQuestionInput.value.trim();
+    if (!question) return;
+
+    const isArabic = /[\u0600-\u06FF]/.test(question);
+    askGuideBtn.disabled = true;
+    try {
+      const res = await ApiClient.request('/guide/ask', {
+        method: 'POST',
+        body: JSON.stringify({ question, language: isArabic ? 'ar' : 'en' }),
+      });
+
+      guideAnswerBox.classList.remove('hidden');
+      const answerText = isArabic ? res.answerAr || res.answer : res.answer || res.answerAr;
+      const citesHtml = (res.citations || [])
+        .map(
+          (c) =>
+            `<div style="margin-top:6px; font-size:0.85rem; color:var(--text-muted);"><strong>Article ${c.articleNumber} (p.${c.pageNumber}):</strong> &ldquo;${escapeHtml(c.verbatimQuote)}&rdquo;</div>`
+        )
+        .join('');
+
+      const badge = res.refused
+        ? `<strong style="color:#d97706;">Refused (Out of Guide Scope):</strong> `
+        : `<strong style="color:#16a34a;">Guide Answer:</strong> `;
+
+      guideAnswerBox.innerHTML = `<div>${badge}${escapeHtml(answerText || '')}</div>${citesHtml}`;
+    } catch (err) {
+      showToast(err.message || 'Could not query the Registration Guide.');
+    } finally {
+      askGuideBtn.disabled = false;
+    }
+  });
+}
 
 renderSchedule();

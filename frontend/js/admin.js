@@ -165,27 +165,44 @@ function parseCsvLine(line) {
 
 function parseCsvText(csvText) {
   const lines = csvText
+    .replace(/^\uFEFF/, '')
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean);
 
-  if (lines.length === 0) return [];
+  if (lines.length < 2) return [];
 
-  const firstRow = parseCsvLine(lines[0]).map((h) => h.toLowerCase());
-  const hasHeader =
-    firstRow.some((h) => h.includes('subject') || h.includes('course') || h.includes('day') || h.includes('time'));
+  const headers = parseCsvLine(lines[0]).map((h) => h.toLowerCase());
+  const idx = (...names) => headers.findIndex((h) => names.includes(h));
 
-  const dataLines = hasHeader ? lines.slice(1) : lines;
+  const codeIdx = idx('code', 'course_code', 'subject');
+  const nameIdx = idx('name', 'course_name', 'title');
+  const daysIdx = idx('days', 'day');
+  const startIdx = idx('start', 'start_time');
+  const endIdx = idx('end', 'end_time');
+  const roomIdx = idx('room', 'hall');
+  const catIdx = idx('category', 'type');
+  const creditsIdx = idx('credits', 'credit_hours');
 
-  return dataLines
+  return lines
+    .slice(1)
     .map((line) => {
       const cols = parseCsvLine(line);
+      const code = codeIdx >= 0 ? cols[codeIdx] : cols[0];
+      const name = nameIdx >= 0 ? cols[nameIdx] : '';
+      const subject = name && code && name !== code ? `${code} — ${name}` : name || code || 'Untitled';
+      const days = daysIdx >= 0 ? cols[daysIdx] : '';
+      const start = startIdx >= 0 ? cols[startIdx] : '';
+      const end = endIdx >= 0 ? cols[endIdx] : '';
+      const time = start && end ? `${start}–${end}` : daysIdx >= 0 ? 'Timeless' : `${creditsIdx >= 0 ? cols[creditsIdx] : '—'} cr`;
+      const room = roomIdx >= 0 ? cols[roomIdx] || 'Timeless / TBA' : 'Catalog';
+      const category = catIdx >= 0 && cols[catIdx] ? cols[catIdx] : 'Schedule';
       return {
-        subject: cols[0] || 'Untitled Subject',
-        day: cols[1] || 'TBD',
-        time: cols[2] || 'TBD',
-        room: cols[3] || 'TBD',
-        category: cols[4] || 'Schedule',
+        subject,
+        day: days || (daysIdx >= 0 ? 'Timeless' : '—'),
+        time,
+        room,
+        category,
       };
     })
     .filter((row) => row.subject);
@@ -220,6 +237,9 @@ async function handleCsvFile(file) {
     const parsed = parseCsvText(text);
     if (parsed.length > 0) {
       scheduleData = parsed;
+      activeCategoryFilter = null;
+      categoryFilterChip.classList.add('hidden');
+      restoreFilterBtn.classList.remove('hidden');
       currentPage = 1;
       renderTable();
     }
@@ -241,7 +261,7 @@ async function loadActiveDatasets() {
     const active = await ApiClient.request('/admin/datasets/active', { method: 'GET' });
     if (active?.timetable?.fileName) {
       fileNameEl.textContent = active.timetable.fileName;
-      fileSizeEl.textContent = `${active.timetable.sectionCount || 0} sections`;
+      fileSizeEl.textContent = `${active.timetable.count ?? active.timetable.sectionCount ?? 0} sections`;
       fileCheckBadge.classList.remove('hidden');
       importStatusBadge.classList.remove('hidden');
       importStatusText.textContent = 'Imported';

@@ -206,7 +206,7 @@ confirmContinueBtn.addEventListener('click', async (event) => {
         courses: parsedCourses.map((c) => ({
           id: c.id,
           matchedCatalogCode: c.code,
-          grade: c.grade,
+          grade: c.grade === '—' ? null : c.grade,
           status: c.courseStatus,
         })),
         resolvedQuestionIds,
