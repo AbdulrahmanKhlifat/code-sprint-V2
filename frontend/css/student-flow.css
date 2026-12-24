@@ -16,9 +16,9 @@
   --sf-red-bg: #fef2f2;
   --sf-red-text: #b91c1c;
   --sf-red-border: #fecaca;
-  --sf-teal-bg: #f0fdfa;
-  --sf-teal-text: #0f766e;
-  --sf-teal-border: #99f6e4;
+  --sf-teal-bg: #eff6ff;
+  --sf-teal-text: #1d4ed8;
+  --sf-teal-border: #bfdbfe;
   --sf-gray-bg: #f1f5f9;
   --sf-gray-text: #475569;
   --sf-shadow: 0 1px 3px rgba(15, 23, 42, 0.04), 0 8px 24px -12px rgba(15, 23, 42, 0.08);
@@ -42,9 +42,9 @@ html.dark {
   --sf-red-bg: rgba(239, 68, 68, 0.14);
   --sf-red-text: #fca5a5;
   --sf-red-border: rgba(239, 68, 68, 0.3);
-  --sf-teal-bg: rgba(20, 184, 166, 0.14);
-  --sf-teal-text: #5eead4;
-  --sf-teal-border: rgba(20, 184, 166, 0.32);
+  --sf-teal-bg: rgba(37, 99, 235, 0.18);
+  --sf-teal-text: #93c5fd;
+  --sf-teal-border: rgba(59, 130, 246, 0.4);
   --sf-gray-bg: #1e293b;
   --sf-gray-text: #cbd5e1;
   --sf-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 12px 28px -12px rgba(0, 0, 0, 0.6);
@@ -820,7 +820,7 @@ html[dir='rtl'] .sf-table th {
   gap: 8px;
   text-decoration: none;
   cursor: pointer;
-  box-shadow: 0 4px 12px rgba(15, 118, 110, 0.25);
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);
   transition: background-color 0.15s ease, transform 0.12s ease;
 }
 

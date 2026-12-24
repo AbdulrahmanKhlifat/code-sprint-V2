@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Admin Dashboard - Schedule & CSV Import</title>
+    <title>Smart Registration Advisor — Admin Dashboard</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -13,279 +13,307 @@
     <link rel="stylesheet" href="css/style.css" />
     <link rel="stylesheet" href="css/admin.css" />
   </head>
-  <body class="admin-body">
-    <div class="admin-container">
-      <!-- Top Header -->
-      <header class="admin-header">
-        <div class="admin-header-text">
-          <h1 class="admin-title" data-i18n="admin_title">Admin Dashboard</h1>
-          <p class="admin-subtitle" data-i18n="admin_subtitle">Schedule &amp; CSV Import</p>
-        </div>
+  <body>
+    <!-- Shared Top Navigation Bar (Figma: Header / TopBar) -->
+    <header class="auth-topbar">
+      <a href="admin.html" class="brand-group">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M22 10v6M2 10l10-5 10 5-10 5z" />
+            <path d="M6 12v5c3 3 9 3 12 0v-5" />
+          </svg>
+        </span>
+        <span class="brand-text">
+          <span class="brand-name" data-i18n="brandName">Smart Registration Advisor</span>
+          <span class="brand-sub" data-i18n="brandSub">Academic Schedule &amp; Guide Assistant</span>
+        </span>
+      </a>
 
-        <div class="topbar-controls">
-          <button
-            type="button"
-            id="langToggle"
-            class="lang-toggle"
-            aria-label="Switch language to Arabic"
-          >
-            <svg class="icon-globe" xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="10" />
-              <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
-              <path d="M2 12h20" />
-            </svg>
-            <span class="lang-toggle-label">العربية</span>
-          </button>
+      <div class="topbar-controls">
+        <button type="button" id="langToggle" class="lang-pill" aria-label="Switch Language">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <circle cx="12" cy="12" r="10" />
+            <path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+          </svg>
+          <span>AR / EN</span>
+        </button>
 
-          <button
-            type="button"
-            id="darkModeToggle"
-            class="theme-toggle"
-            role="switch"
-            aria-checked="false"
-            aria-label="Toggle Dark Mode"
-          >
-            <svg
-              class="icon-moon"
-              xmlns="http://www.w3.org/2000/svg"
-              width="15"
-              height="15"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
-            </svg>
-            <span class="theme-toggle-label">Dark Mode</span>
-            <span class="switch-track">
-              <span class="switch-thumb"></span>
-            </span>
-          </button>
-        </div>
-      </header>
+        <button
+          type="button"
+          id="darkModeToggle"
+          class="theme-toggle"
+          role="switch"
+          aria-checked="false"
+          aria-label="Toggle Dark Mode"
+        >
+          <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+          </svg>
+          <span class="theme-toggle-label" data-i18n="darkMode">Dark Mode</span>
+          <span class="switch-track"><span class="switch-thumb"></span></span>
+        </button>
 
-      <!-- Card 1: Upload CSV File -->
-      <section class="dashboard-card">
-        <div class="card-header">
-          <h2 class="card-title" data-i18n="admin_upload_title">Upload CSV File</h2>
-          <p class="card-subtitle" data-i18n="admin_upload_sub">Upload catalog or timetable CSV file to import into schedule category</p>
-        </div>
+        <button type="button" id="logoutBtn" class="logout-btn" data-i18n="signOut">Sign Out</button>
+      </div>
+    </header>
 
-        <div id="dropzone" class="upload-dropzone">
-          <input
-            type="file"
-            id="csvFileInput"
-            accept=".csv,text/csv"
-            class="hidden"
-          />
-
-          <!-- Left: File Info -->
-          <div class="file-preview">
-            <div class="file-icon-box" aria-hidden="true">
-              <svg
-                class="file-svg"
-                xmlns="http://www.w3.org/2000/svg"
-                width="42"
-                height="42"
-                viewBox="0 0 40 44"
-                fill="none"
-              >
-                <path
-                  d="M6 4C6 2.34315 7.34315 1 9 1H24L34 11V38C34 39.6569 32.6569 41 31 41H9C7.34315 41 6 39.6569 6 38V4Z"
-                  fill="var(--file-fill)"
-                  stroke="var(--file-stroke)"
-                  stroke-width="1.6"
-                />
-                <path
-                  d="M24 1V11H34"
-                  stroke="var(--file-stroke)"
-                  stroke-width="1.6"
-                  stroke-linejoin="round"
-                />
-                <rect x="11" y="18" width="18" height="14" rx="1.5" stroke="var(--file-stroke)" stroke-width="1.3" />
-                <line x1="11" y1="23" x2="29" y2="23" stroke="var(--file-stroke)" stroke-width="1.3" />
-                <line x1="11" y1="28" x2="29" y2="28" stroke="var(--file-stroke)" stroke-width="1.3" />
-                <line x1="17" y1="18" x2="17" y2="32" stroke="var(--file-stroke)" stroke-width="1.3" />
-                <line x1="23" y1="18" x2="23" y2="32" stroke="var(--file-stroke)" stroke-width="1.3" />
-              </svg>
-              <span id="fileCheckBadge" class="file-check-badge hidden">
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  width="11"
-                  height="11"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="#ffffff"
-                  stroke-width="3"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                >
-                  <polyline points="20 6 9 17 4 12" />
-                </svg>
-              </span>
-            </div>
-
-            <div class="file-meta">
-              <div id="fileName" class="file-name">No file uploaded</div>
-              <div id="fileSize" class="file-size">—</div>
-              <div id="importStatusBadge" class="status-badge hidden">
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  width="13"
-                  height="13"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2.2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                >
-                  <circle cx="12" cy="12" r="10" />
-                  <path d="m9 12 2 2 4-4" />
-                </svg>
-                <span id="importStatusText">Imported</span>
-              </div>
-            </div>
+    <main class="admin-main">
+      <!-- Page Header + View Switcher -->
+      <section class="admin-page-header">
+        <div class="admin-title-block">
+          <div class="admin-title-line">
+            <h1 class="admin-title" data-i18n="adminTitle">Admin Dashboard</h1>
+            <span id="activeTermBadge" class="badge badge-info">Term 2026-2 · Active</span>
           </div>
+          <p class="admin-subtitle" data-i18n="adminSubtitle">
+            Dynamic Course Catalog &amp; Timetable Ingestion (Zero Code Changes)
+          </p>
+        </div>
 
-          <!-- Right: Upload Button & Helper -->
-          <div class="upload-actions">
-            <button type="button" id="uploadCsvBtn" class="btn-upload">
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                <polyline points="17 8 12 3 7 8" />
-                <line x1="12" y1="3" x2="12" y2="15" />
-              </svg>
-              <span data-i18n="admin_upload_btn">Upload CSV</span>
-            </button>
-            <p class="upload-hint">
-              <span data-i18n="admin_drag_hint_prefix">Drag and drop another file or</span>
-              <button type="button" id="browseLinkBtn" class="inline-link-btn" data-i18n="admin_browse">browse</button>
-              <span data-i18n="admin_drag_hint_suffix">to replace</span>
-            </p>
-          </div>
+        <div class="admin-tabs" role="tablist" aria-label="Admin views">
+          <button type="button" id="tabDatasets" class="admin-tab-btn active" role="tab" aria-selected="true" data-i18n="tabDatasets">
+            Catalog &amp; Timetable
+          </button>
+          <button type="button" id="tabAudit" class="admin-tab-btn" role="tab" aria-selected="false" data-i18n="tabAudit">
+            S4 AI Privacy Audit
+          </button>
         </div>
       </section>
 
-      <!-- Card 2: Category for Schedule -->
-      <section class="dashboard-card">
-        <div class="card-header">
-          <div class="card-title-row">
-            <h2 class="card-title" data-i18n="admin_table_title">Category for Schedule</h2>
-            <div id="categoryFilterChip" class="filter-chip">
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                width="13"
-                height="13"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
-              </svg>
-              <span data-i18n="admin_filter_chip">Category: Schedule</span>
-              <button
-                type="button"
-                id="clearFilterBtn"
-                class="filter-chip-close"
-                aria-label="Clear Schedule filter"
-              >
-                &times;
+      <!-- S3/S4 Admin Privacy Wall Banner -->
+      <div class="privacy-wall-banner" role="note">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+          <path d="m9 12 2 2 4-4" />
+        </svg>
+        <span data-i18n="privacyWall">
+          Privacy Wall Enforced (S3/S4): Admins manage public catalogs, timetables, and redacted AI logs only. Student academic plans, grades, and university numbers are strictly blocked (403 Forbidden).
+        </span>
+      </div>
+
+      <!-- Validation Error Banner (Swapped File / Schema Rejection — J1) -->
+      <div id="validationAlert" class="validation-alert hidden" role="alert">
+        <div class="validation-alert-left">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <circle cx="12" cy="12" r="10" />
+            <line x1="12" y1="8" x2="12" y2="12" />
+            <line x1="12" y1="16" x2="12.01" y2="16" />
+          </svg>
+          <div>
+            <div id="validationAlertTitle" class="validation-alert-title">
+              J1 Upload Validation Guard — SWAPPED_FILE_DETECTED (HTTP 400)
+            </div>
+            <div id="validationAlertDesc" class="validation-alert-desc"></div>
+          </div>
+        </div>
+        <button type="button" id="closeValidationAlert" class="alert-close-btn" aria-label="Dismiss">&times;</button>
+      </div>
+
+      <!-- =================================================================== -->
+      <!-- VIEW 1: CATALOG & TIMETABLE MANAGEMENT (Figma Screen 01)            -->
+      <!-- =================================================================== -->
+      <div id="viewDatasets" style="display: flex; flex-direction: column; gap: 20px;">
+        <!-- 4 KPI Cards -->
+        <section class="kpi-grid" aria-label="Active dataset metrics">
+          <div class="kpi-card">
+            <span class="kpi-label" data-i18n="kpiCatalog">Active Catalog</span>
+            <span id="kpiCatalogCount" class="kpi-value">48 Courses</span>
+            <span id="kpiCatalogSub" class="kpi-sub">catalog.csv · Schema verified</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label" data-i18n="kpiTimetable">Active Timetable</span>
+            <span id="kpiTimetableCount" class="kpi-value">112 Sections</span>
+            <span id="kpiTimetableSub" class="kpi-sub">timetable_2026-2.csv · 3 timeless</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label" data-i18n="kpiGuide">Registration Guide</span>
+            <span id="kpiGuideCount" class="kpi-value success">20 Articles</span>
+            <span id="kpiGuideSub" class="kpi-sub">8 pages · Verbatim index ready</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label" data-i18n="kpiPrivacy">S4 Privacy Guard</span>
+            <span class="kpi-value success">0 PII Leaks</span>
+            <span id="kpiPrivacySub" class="kpi-sub">100% outbound payloads redacted</span>
+          </div>
+        </section>
+
+        <!-- Dual J1 CSV Upload Cards -->
+        <section class="upload-grid" aria-label="Upload CSV files">
+          <!-- Card 1: Course Catalog CSV -->
+          <div class="dashboard-card">
+            <div class="dash-card-header">
+              <div>
+                <h2 class="dash-card-title" data-i18n="catalogCardTitle">1. Course Catalog CSV</h2>
+                <p class="dash-card-subtitle" data-i18n="catalogCardSub">
+                  Credits, prerequisites, corequisites &amp; difficulty (1–5)
+                </p>
+              </div>
+              <span id="catalogStatusBadge" class="badge badge-success">Loaded</span>
+            </div>
+
+            <div id="catalogDropzone" class="upload-dropzone">
+              <input type="file" id="catalogFileInput" accept=".csv,text/csv" class="hidden" />
+              <div class="file-info">
+                <div class="file-icon-box" aria-hidden="true">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                    <polyline points="14 2 14 8 20 8" />
+                  </svg>
+                </div>
+                <div class="file-meta">
+                  <span id="catalogFileName" class="file-name">catalog.csv</span>
+                  <span id="catalogFileMeta" class="file-sub">48 courses · Drop CSV or click upload</span>
+                </div>
+              </div>
+              <button type="button" id="uploadCatalogBtn" class="btn-upload">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="17 8 12 3 7 8" />
+                  <line x1="12" y1="3" x2="12" y2="15" />
+                </svg>
+                <span data-i18n="uploadCatalog">Upload Catalog</span>
               </button>
             </div>
-            <button type="button" id="restoreFilterBtn" class="filter-restore-btn hidden" data-i18n="admin_restore_filter">
-              + Filter: Schedule
-            </button>
           </div>
-          <p class="card-subtitle" data-i18n="admin_table_sub">Manage and review imported schedule data</p>
-        </div>
 
-        <div class="table-wrapper">
-          <table class="schedule-table">
-            <thead>
-              <tr>
-                <th data-i18n="col_subject">Subject</th>
-                <th data-i18n="col_day">Day</th>
-                <th data-i18n="col_time">Time</th>
-                <th data-i18n="col_room">Room</th>
-                <th data-i18n="col_category">Category</th>
-              </tr>
-            </thead>
-            <tbody id="scheduleTableBody">
-              <!-- Populated by js/admin.js -->
-            </tbody>
-          </table>
-        </div>
+          <!-- Card 2: Term Timetable CSV -->
+          <div class="dashboard-card">
+            <div class="dash-card-header">
+              <div>
+                <h2 class="dash-card-title" data-i18n="timetableCardTitle">2. Term Timetable CSV</h2>
+                <p class="dash-card-subtitle" data-i18n="timetableCardSub">
+                  Sections, days, times, rooms, seats &amp; alias mapping
+                </p>
+              </div>
+              <span id="timetableStatusBadge" class="badge badge-success">Loaded</span>
+            </div>
 
-        <!-- Pagination Footer -->
-        <div class="table-footer">
-          <span id="entriesSummary" class="entries-summary">Showing 0 of 0 entries</span>
-          <div class="pagination-controls">
-            <button
-              type="button"
-              id="prevPageBtn"
-              class="page-btn"
-              aria-label="Previous page"
-            >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <path d="m15 18-6-6 6-6" />
-              </svg>
-            </button>
-            <button
-              type="button"
-              id="nextPageBtn"
-              class="page-btn"
-              aria-label="Next page"
-            >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <path d="m9 18 6-6-6-6" />
-              </svg>
-            </button>
+            <div id="timetableDropzone" class="upload-dropzone">
+              <input type="file" id="timetableFileInput" accept=".csv,text/csv" class="hidden" />
+              <div class="file-info">
+                <div class="file-icon-box" aria-hidden="true">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                    <polyline points="14 2 14 8 20 8" />
+                  </svg>
+                </div>
+                <div class="file-meta">
+                  <span id="timetableFileName" class="file-name">timetable_2026-2.csv</span>
+                  <span id="timetableFileMeta" class="file-sub">112 sections · 3 timeless · Drop CSV or upload</span>
+                </div>
+              </div>
+              <button type="button" id="uploadTimetableBtn" class="btn-upload">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="17 8 12 3 7 8" />
+                  <line x1="12" y1="3" x2="12" y2="15" />
+                </svg>
+                <span data-i18n="uploadTimetable">Upload Timetable</span>
+              </button>
+            </div>
           </div>
-        </div>
-      </section>
-    </div>
+        </section>
 
-    <!-- Subtle Toast Notification -->
-    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+        <!-- Imported Term Timetable Preview Table -->
+        <section class="dashboard-card" aria-label="Imported timetable preview">
+          <div class="table-toolbar">
+            <div>
+              <h2 class="dash-card-title" data-i18n="previewTitle">Imported Term Timetable Preview</h2>
+              <p class="dash-card-subtitle" data-i18n="previewSub">
+                Verified sections active for this term (timeless sections &amp; seat limits preserved)
+              </p>
+            </div>
 
-    <script src="js/i18n.js"></script>
+            <div class="toolbar-controls">
+              <div class="search-box">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                  <circle cx="11" cy="11" r="8" />
+                  <path d="m21 21-4.3-4.3" />
+                </svg>
+                <input
+                  type="search"
+                  id="sectionSearchInput"
+                  class="search-input"
+                  placeholder="Search code or course..."
+                  aria-label="Search sections"
+                />
+              </div>
+
+              <button type="button" class="filter-pill active" data-filter="all" id="filterAll">All</button>
+              <button type="button" class="filter-pill info" data-filter="timeless" id="filterTimeless">Timeless</button>
+              <button type="button" class="filter-pill danger" data-filter="full" id="filterFull">Full Seats</button>
+            </div>
+          </div>
+
+          <div class="table-wrapper">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th data-i18n="colCode">Code</th>
+                  <th data-i18n="colCourse">Course Name</th>
+                  <th data-i18n="colSec">Sec</th>
+                  <th data-i18n="colDaysTime">Days &amp; Time</th>
+                  <th data-i18n="colRoom">Room</th>
+                  <th data-i18n="colSeats">Seats</th>
+                  <th data-i18n="colStatus">Status</th>
+                </tr>
+              </thead>
+              <tbody id="scheduleTableBody"></tbody>
+            </table>
+          </div>
+
+          <div class="table-footer">
+            <span id="entriesSummary" class="entries-summary">Showing 0 of 0 sections</span>
+            <div class="pagination-controls">
+              <button type="button" id="prevPageBtn" class="page-btn">← Prev</button>
+              <span id="pageIndicator" class="page-indicator">Page 1 / 1</span>
+              <button type="button" id="nextPageBtn" class="page-btn">Next →</button>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- =================================================================== -->
+      <!-- VIEW 2: S4 AI PRIVACY AUDIT LOG (Figma Screen 02)                   -->
+      <!-- =================================================================== -->
+      <div id="viewAudit" class="hidden" style="display: flex; flex-direction: column; gap: 20px;">
+        <section class="dashboard-card" aria-label="S4 Outbound AI Privacy Audit Log">
+          <div class="dash-card-header">
+            <div>
+              <h2 class="dash-card-title" data-i18n="auditTitle">
+                S4 Outbound AI Privacy Audit Log (GET /api/audit/ai-outbound)
+              </h2>
+              <p class="dash-card-subtitle" data-i18n="auditSub">
+                Inspect the last 20 sanitized outbound payloads — proving zero student names, IDs, phones, or HU report URLs ever leave the server
+              </p>
+            </div>
+            <div style="display: flex; align-items: center; gap: 10px;">
+              <span class="badge badge-success">Verified: 0 PII Tokens Leaked</span>
+              <button type="button" id="refreshAuditBtn" class="btn-secondary" data-i18n="refreshAudit">
+                Refresh Log
+              </button>
+            </div>
+          </div>
+
+          <div class="table-wrapper">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Timestamp (UTC)</th>
+                  <th>Operation</th>
+                  <th>PII Stripped</th>
+                  <th>Sanitized Payload Preview</th>
+                </tr>
+              </thead>
+              <tbody id="auditTableBody"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
     <script src="js/api.js"></script>
     <script src="js/admin.js"></script>
   </body>
