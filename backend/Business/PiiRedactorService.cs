@@ -48,13 +48,29 @@ public partial class PiiRedactorService : IPiiRedactorService
         var sanitized = input;
         var stripped = 0;
 
-        // 1. Redact explicit known PII from authenticated student context
+        // 1. Redact structured URLs & PDF identity headers FIRST (before partial name replacement alters line structure)
+        sanitized = ReplacePattern(sanitized, HuReportUrlRegex(), "[REPORT_URL_REDACTED]", ref stripped);
+        sanitized = ReplacePattern(sanitized, ReportSampleStudentLineRegex(), "[STUDENT_ID_REDACTED] [STUDENT_NAME_REDACTED]", ref stripped);
+        sanitized = ReplacePattern(sanitized, StandaloneSevenDigitStudentLineRegex(), "[STUDENT_ID_REDACTED] [STUDENT_NAME_REDACTED]", ref stripped);
+        sanitized = ReplacePattern(sanitized, LabeledStudentIdRegex(), "$1 [STUDENT_ID_REDACTED]", ref stripped);
+        sanitized = ReplacePattern(sanitized, LabeledStudentNameRegex(), "$1 [STUDENT_NAME_REDACTED]", ref stripped);
+        sanitized = ReplacePattern(sanitized, HyphenatedStudentIdRegex(), "[STUDENT_ID_REDACTED]", ref stripped);
+        sanitized = ReplacePattern(sanitized, ReversedArabicStudentNameRegex(), "[STUDENT_NAME_REDACTED] $1", ref stripped);
+
+        // 2. Redact explicit known PII from authenticated student context (ASCII + Arabic-Indic digit variants)
         if (context is not null)
         {
             if (!string.IsNullOrWhiteSpace(context.UniversityNumber))
             {
-                (sanitized, var c) = ReplaceLiteral(sanitized, context.UniversityNumber.Trim(), "[STUDENT_ID_REDACTED]");
-                stripped += c;
+                var rawNum = context.UniversityNumber.Trim();
+                var asciiNum = ArabicTextNormalizer.NormalizeDigits(rawNum);
+                var arabicNum = ToArabicIndicDigits(asciiNum);
+
+                foreach (var variant in new[] { rawNum, asciiNum, arabicNum }.Distinct())
+                {
+                    (sanitized, var c) = ReplaceLiteral(sanitized, variant, "[STUDENT_ID_REDACTED]");
+                    stripped += c;
+                }
             }
 
             if (!string.IsNullOrWhiteSpace(context.PhoneNumber))
@@ -83,22 +99,7 @@ public partial class PiiRedactorService : IPiiRedactorService
             }
         }
 
-        // 2. Redact HU report URLs containing student/report numbers
-        sanitized = ReplacePattern(sanitized, HuReportUrlRegex(), "[REPORT_URL_REDACTED]", ref stripped);
-
-        // 3. Redact report-sample header line: "رقم الطالب : ٨٨٠٠٢١٥ ريم خالد المثال التخصص :" (and standalone "٨٨٠٠٢١٥ ريم خالد المثال")
-        sanitized = ReplacePattern(sanitized, ReportSampleStudentLineRegex(), "[STUDENT_ID_REDACTED] [STUDENT_NAME_REDACTED]", ref stripped);
-        sanitized = ReplacePattern(sanitized, StandaloneSevenDigitStudentLineRegex(), "[STUDENT_ID_REDACTED] [STUDENT_NAME_REDACTED]", ref stripped);
-
-        // 4. Redact labeled identity header fields in PDFs (Arabic, RTL-reversed Arabic, & English)
-        sanitized = ReplacePattern(sanitized, LabeledStudentIdRegex(), "$1 [STUDENT_ID_REDACTED]", ref stripped);
-        sanitized = ReplacePattern(sanitized, LabeledStudentNameRegex(), "$1 [STUDENT_NAME_REDACTED]", ref stripped);
-
-        // 5. Redact hyphenated university numbers like 2024-0457, 2023-0311 (even if glued to Arabic text)
-        sanitized = ReplacePattern(sanitized, HyphenatedStudentIdRegex(), "[STUDENT_ID_REDACTED]", ref stripped);
-        sanitized = ReplacePattern(sanitized, ReversedArabicStudentNameRegex(), "[STUDENT_NAME_REDACTED] $1", ref stripped);
-
-        // 6. Redact emails and Jordanian/international phone numbers
+        // 3. Redact emails and Jordanian/international phone numbers
         sanitized = ReplacePattern(sanitized, EmailRegex(), "[EMAIL_REDACTED]", ref stripped);
         sanitized = ReplacePattern(sanitized, PhoneRegex(), "[PHONE_REDACTED]", ref stripped);
 
@@ -126,6 +127,17 @@ public partial class PiiRedactorService : IPiiRedactorService
             .Reverse()
             .Take(Math.Clamp(maxCount, 1, MaxAuditEntries))
             .ToList();
+    }
+
+    private static string ToArabicIndicDigits(string ascii)
+    {
+        var chars = new char[ascii.Length];
+        for (var i = 0; i < ascii.Length; i++)
+        {
+            var ch = ascii[i];
+            chars[i] = ch is >= '0' and <= '9' ? (char)('\u0660' + (ch - '0')) : ch;
+        }
+        return new string(chars);
     }
 
     private static (string Result, int Count) ReplaceLiteral(string source, string literal, string replacement)

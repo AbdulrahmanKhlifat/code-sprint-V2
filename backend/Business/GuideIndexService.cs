@@ -311,10 +311,23 @@ public partial class GuideIndexService : IGuideIndexService
         {
             result.Add((token, 2.0));
 
-            // Strip Arabic definite article "ال" for broader Arabic stem matching (e.g., "الانذار" -> "انذار")
+            // Strip Arabic definite article "ال" and proclitic prepositions ("لل", "بال", "وال", "كال", "فال")
+            // so "للانذار", "بالانذار", "الانذار" all match "انذار" / "الانذار"
             if (token.StartsWith("ال") && token.Length > 4)
             {
                 result.Add((token[2..], 1.5));
+            }
+            else if (token.StartsWith("لل") && token.Length > 4)
+            {
+                var stem = token[2..];
+                result.Add(("ال" + stem, 2.0));
+                result.Add((stem, 1.5));
+            }
+            else if ((token.StartsWith("بال") || token.StartsWith("وال") || token.StartsWith("كال") || token.StartsWith("فال")) && token.Length > 5)
+            {
+                var stem = token[3..];
+                result.Add(("ال" + stem, 2.0));
+                result.Add((stem, 1.5));
             }
 
             if (BilingualTermExpansions.TryGetValue(token, out var expansions))

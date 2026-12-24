@@ -36,27 +36,32 @@ public class ScheduleGeneratorService
     private readonly EligibilityService _eligibilityService;
     private readonly RulesEngineService _rulesEngine;
     private readonly InputGuardService _inputGuard;
+    private readonly IAiAdvisorService? _aiAdvisor;
 
     public ScheduleGeneratorService(
         AppDbContext db,
         EligibilityService eligibilityService,
         RulesEngineService rulesEngine,
-        InputGuardService? inputGuard = null)
+        InputGuardService? inputGuard = null,
+        IAiAdvisorService? aiAdvisor = null)
     {
         _db = db;
         _eligibilityService = eligibilityService;
         _rulesEngine = rulesEngine;
         _inputGuard = inputGuard ?? new InputGuardService();
+        _aiAdvisor = aiAdvisor;
     }
 
     public ScheduleGeneratorService(
         EligibilityService eligibilityService,
         RulesEngineService rulesEngine,
-        InputGuardService? inputGuard = null)
+        InputGuardService? inputGuard = null,
+        IAiAdvisorService? aiAdvisor = null)
     {
         _eligibilityService = eligibilityService;
         _rulesEngine = rulesEngine;
         _inputGuard = inputGuard ?? new InputGuardService();
+        _aiAdvisor = aiAdvisor;
     }
 
     public async Task<EligibilityAccessResult<GenerateScheduleResponse>> GenerateForStudentAsync(
@@ -121,7 +126,32 @@ public class ScheduleGeneratorService
             .Where(s => s.TermCode == activeTerm)
             .ToListAsync();
 
-        var response = Generate(plan, activeTerm, catalogCourses, offeredSections, request);
+        // Route natural-language prompts through Person 2's S4+S6 AiAdvisorService NLU when structured constraints were not supplied
+        var effectiveRequest = request;
+        if (_aiAdvisor is not null &&
+            !string.IsNullOrWhiteSpace(request.Prompt) &&
+            request.Conditions is null &&
+            request.Preferences is null)
+        {
+            var owner = await _db.Students.AsNoTracking().FirstOrDefaultAsync(s => s.Id == currentUserId);
+            var piiContext = owner is null
+                ? null
+                : new PiiRedactionContext(
+                    StudentName: owner.DisplayName,
+                    UniversityNumber: owner.UniversityNumber,
+                    Email: owner.Email);
+
+            var nlu = await _aiAdvisor.ParseScheduleRequestAsync(request.Prompt, request.Language, piiContext);
+            effectiveRequest = request with
+            {
+                Language = nlu.DetectedLanguage,
+                TargetCredits = request.TargetCredits ?? nlu.TargetCredits,
+                Conditions = nlu.Conditions,
+                Preferences = nlu.Preferences
+            };
+        }
+
+        var response = Generate(plan, activeTerm, catalogCourses, offeredSections, effectiveRequest);
 
         // Persist valid generated schedules owned by currentUserId so GET /api/schedules/{scheduleId} works with S3
         if (!response.Refused && response.Schedules.Count > 0)

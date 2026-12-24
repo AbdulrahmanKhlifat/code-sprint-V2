@@ -434,12 +434,14 @@ public class EligibilityService
     private static string NormalizeCategory(string category)
     {
         var norm = CsvLoaderService.NormalizeCourseName(category);
-        if (norm.Contains("elective") || norm.Contains("اختيار"))
-            return "elective";
+        // Check university & faculty BEFORE generic "elective" so "متطلبات الجامعة الاختيارية" (University Electives)
+        // maps to "university" and does NOT falsely block Major Electives ("elective").
         if (norm.Contains("university") || norm.Contains("جامع"))
             return "university";
         if (norm.Contains("faculty") || norm.Contains("كلي"))
             return "faculty";
+        if (norm.Contains("elective") || norm.Contains("اختيار"))
+            return "elective";
         if (norm.Contains("required") || norm.Contains("compulsory") || norm.Contains("اجبار"))
             return "required";
         return norm;

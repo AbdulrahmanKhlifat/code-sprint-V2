@@ -79,7 +79,11 @@ public class PlanWorkflowService : IPlanWorkflowService
             .ToListAsync(ct))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        var piiContext = new PiiRedactionContext(StudentName: studentName);
+        var owner = await _db.Students.AsNoTracking().FirstOrDefaultAsync(s => s.Id == studentId, ct);
+        var piiContext = new PiiRedactionContext(
+            StudentName: owner?.DisplayName ?? studentName,
+            UniversityNumber: owner?.UniversityNumber,
+            Email: owner?.Email);
         var activeCatalog = catalogCodes.Count > 0 ? catalogCodes : null;
 
         ParsedPlanResponseDto parsed;

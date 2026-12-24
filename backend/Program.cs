@@ -44,7 +44,8 @@ builder.Services.AddScoped(sp => new ScheduleGeneratorService(
     sp.GetRequiredService<AppDbContext>(),
     sp.GetRequiredService<EligibilityService>(),
     sp.GetRequiredService<RulesEngineService>(),
-    sp.GetRequiredService<InputGuardService>()));
+    sp.GetRequiredService<InputGuardService>(),
+    sp.GetRequiredService<IAiAdvisorService>()));
 
 builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
