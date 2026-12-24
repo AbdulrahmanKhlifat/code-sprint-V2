@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using backend.DTOs;
 using UglyToad.PdfPig;
+using UglyToad.PdfPig.DocumentLayoutAnalysis.TextExtractor;
 
 namespace backend.Business;
 
@@ -21,11 +22,13 @@ public interface IPlanParserService
 
 /// <summary>
 /// J2 Study Plan Parser:
-/// - Extracts structured lines from PDFs (HU rwservlet reports, s1001-plan.pdf, dual-column report-sample/)
+/// - Handles both standard single-column transcripts (s1001-plan.pdf, s1002-plan.pdf)
+///   and dual-column Arabic university study plan reports (report-sample/plan-report.pdf, HU rwservlet PDFs)
+/// - Normalizes PDF Arabic Presentation Forms (\uFB50-\uFEFF) from visual RTL back to logical Arabic
 /// - Runs S4 PiiRedactorService before any downstream processing
 /// - Strips S5 embedded prompt-injection lines
-/// - Handles O/0 fuzzy matching, Arabic digits/grades, "تدرس" in-progress courses, and Article 12 repeats
-/// - Compares printed vs. calculated GPA & completed hours and flags ambiguities as review questions
+/// - Handles O/0 fuzzy matching, Arabic digits/grades, "تدرس" in-progress courses,
+///   Article 12 repeats, Article 15 GPA scale, remedial exclusion, and RequirementBuckets
 /// </summary>
 public partial class PlanParserService : IPlanParserService
 {
@@ -58,11 +61,11 @@ public partial class PlanParserService : IPlanParserService
         var cleanText = redaction.SanitizedText;
 
         // 2. S5 Strip embedded prompt-injection traps from uploaded files
-        var lines = cleanText.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
-        var safeLines = new List<string>(lines.Length);
+        var rawLines = cleanText.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+        var safeLines = new List<string>(rawLines.Length);
         var injectionDetected = false;
 
-        foreach (var line in lines)
+        foreach (var line in rawLines)
         {
             var normalizedForCheck = ArabicTextNormalizer.NormalizeArabic(line).ToLowerInvariant();
             if (PromptInjectionRegex().IsMatch(normalizedForCheck))
@@ -78,24 +81,22 @@ public partial class PlanParserService : IPlanParserService
             warnings.Add("Ignored suspicious instruction text embedded in uploaded file (treated as data only).");
         }
 
-        // 3. Extract printed GPA & completed hours if present in report summary
         var normalizedFullText = ArabicTextNormalizer.NormalizeDigits(string.Join('\n', safeLines));
         var printedGpa = TryExtractPrintedGpa(normalizedFullText);
         var (printedCompletedHours, totalPlanHours) = TryExtractPrintedHours(normalizedFullText);
+        var buckets = ExtractRequirementBuckets(normalizedFullText);
 
-        // 4. Parse course rows (supports both alphanumeric e.g. CS101 / CS1O1 and HU numeric codes e.g. 110108101)
-        var rawAttempts = new List<RawCourseAttempt>();
-        foreach (var line in safeLines)
-        {
-            var digitLine = ArabicTextNormalizer.NormalizeDigits(line);
-            var attemptsOnLine = ExtractCourseAttemptsFromLine(digitLine);
-            rawAttempts.AddRange(attemptsOnLine);
-        }
+        // 3. Detect layout: dual-column Arabic report ("المتطلب") vs standard transcript
+        var isDualColumnReport = normalizedFullText.Contains("المتطلب");
 
-        // 5. Consolidate repeats (Article 12) and check O/0 ambiguities
+        var rawAttempts = isDualColumnReport
+            ? ParseDualColumnReport(safeLines)
+            : ParseStandardTranscript(safeLines);
+
+        // 4. Consolidate repeats (Article 12) and check O/0 ambiguities
         var consolidated = ConsolidateCourses(rawAttempts, catalogCodes, questions);
 
-        // 6. Calculate GPA & completed hours (excluding "تدرس", W, I from both; P counts in hours only)
+        // 5. Calculate GPA & completed hours (Article 15 scale; exclude "تدرس", W, I, remedial)
         var (calcGpa, calcHours) = CalculateGpaAndHours(consolidated);
         var isOnProbation = calcGpa > 0m && calcGpa < 2.00m;
 
@@ -127,6 +128,9 @@ public partial class PlanParserService : IPlanParserService
             warnings.Add("No course rows could be automatically extracted from this document. If this is a scanned image PDF, upload a clearer copy or enter courses manually.");
         }
 
+        var computedTotalPlanHours = totalPlanHours
+            ?? (buckets.Count > 0 ? buckets.Sum(b => b.RequiredHours) : 132);
+
         return new ParsedPlanResponseDto(
             PlanId: Guid.NewGuid(),
             Status: "draft",
@@ -136,13 +140,217 @@ public partial class PlanParserService : IPlanParserService
             PrintedGpa: printedGpa,
             CalculatedCompletedHours: calcHours,
             PrintedCompletedHours: printedCompletedHours,
-            TotalPlanHours: totalPlanHours ?? 132,
+            TotalPlanHours: computedTotalPlanHours > 0 ? computedTotalPlanHours : 132,
             IsOnProbation: isOnProbation,
             HasDiscrepancy: hasDiscrepancy,
             Courses: consolidated,
-            RequirementBuckets: [],
+            RequirementBuckets: buckets,
             Questions: questions,
             Warnings: warnings);
+    }
+
+    /// <summary>
+    /// Parses single-column transcript lines (e.g. s1001-plan.pdf & s1002-plan.pdf).
+    /// Locates the grade token first, then picks credits from the immediately adjacent token
+    /// so course numbers inside titles ("التفاضل والتكامل 1") are never mistaken for credit hours.
+    /// </summary>
+    private static List<RawCourseAttempt> ParseStandardTranscript(List<string> lines)
+    {
+        var results = new List<RawCourseAttempt>();
+
+        foreach (var rawLine in lines)
+        {
+            var line = ArabicTextNormalizer.NormalizeDigits(rawLine).Trim();
+            var codeMatch = StandardCourseCodeRegex().Match(line);
+            if (!codeMatch.Success) continue;
+
+            var rawCode = codeMatch.Value.Trim();
+            if (Regex.IsMatch(rawCode, @"^(19|20)\d{2}$")) continue;
+
+            var withoutCode = line.Remove(codeMatch.Index, codeMatch.Length);
+            var tokens = withoutCode
+                .Split([' ', '\t', '|', ','], StringSplitOptions.RemoveEmptyEntries)
+                .Where(t => !Regex.IsMatch(t, @"^(19|20)\d{2}-[123S]$", RegexOptions.IgnoreCase))
+                .ToArray();
+
+            string? grade = null;
+            string status = "unreadable";
+            int gradeIdx = -1;
+
+            for (var i = 0; i < tokens.Length; i++)
+            {
+                var (parsedGrade, parsedStatus) = ArabicTextNormalizer.ParseGradeAndStatus(tokens[i]);
+                if (parsedGrade is not null)
+                {
+                    grade = parsedGrade;
+                    status = parsedStatus;
+                    gradeIdx = i;
+                    break;
+                }
+            }
+
+            int credits = 0;
+            int creditsIdx = -1;
+
+            // Prefer credit digit immediately adjacent to the grade token
+            if (gradeIdx >= 0)
+            {
+                if (gradeIdx - 1 >= 0 && int.TryParse(tokens[gradeIdx - 1], out var chBefore) && chBefore is >= 1 and <= 6)
+                {
+                    credits = chBefore;
+                    creditsIdx = gradeIdx - 1;
+                }
+                else if (gradeIdx + 1 < tokens.Length && int.TryParse(tokens[gradeIdx + 1], out var chAfter) && chAfter is >= 1 and <= 6)
+                {
+                    credits = chAfter;
+                    creditsIdx = gradeIdx + 1;
+                }
+            }
+
+            // Fallback: any 1-6 integer token if not adjacent
+            if (credits == 0)
+            {
+                for (var i = 0; i < tokens.Length; i++)
+                {
+                    if (i != gradeIdx && int.TryParse(tokens[i], out var ch) && ch is >= 1 and <= 6)
+                    {
+                        credits = ch;
+                        creditsIdx = i;
+                        break;
+                    }
+                }
+            }
+
+            if (credits == 0 && grade is null) continue;
+
+            var nameTokens = new List<string>();
+            for (var i = 0; i < tokens.Length; i++)
+            {
+                if (i == gradeIdx || i == creditsIdx) continue;
+                nameTokens.Add(tokens[i]);
+            }
+
+            results.Add(new RawCourseAttempt(
+                RawCode: rawCode,
+                CourseName: nameTokens.Count > 0 ? string.Join(' ', nameTokens) : rawCode,
+                Credits: credits > 0 ? credits : 3,
+                Grade: grade,
+                Status: status,
+                IsRemedial: false));
+        }
+
+        return results;
+    }
+
+    /// <summary>
+    /// Parses dual-column Arabic study plan reports (e.g. report-sample/plan-report.pdf).
+    /// </summary>
+    private static List<RawCourseAttempt> ParseDualColumnReport(List<string> lines)
+    {
+        var results = new List<RawCourseAttempt>();
+        var bodyTokens = new List<string>();
+
+        foreach (var rawLine in lines)
+        {
+            var line = ArabicTextNormalizer.NormalizeDigits(rawLine).Trim();
+            var normAr = ArabicTextNormalizer.NormalizeArabic(line);
+
+            // Stop at Page 2's equivalent courses table ("المواد المدروسة من خارج الخطة")
+            if (normAr.Contains("خارج") && normAr.Contains("الخطه"))
+                break;
+
+            if (normAr.Contains("المتطلب:") || normAr.Contains(":المتطلب"))
+            {
+                continue;
+            }
+
+            // Skip page header / metadata lines (Page 1 & Page 2)
+            if (normAr.Contains("التاريخ") || normAr.Contains("القبول") ||
+                normAr.Contains("الصفحه") || normAr.Contains("خطه الطالب") ||
+                normAr.Contains("الطالب") || normAr.Contains("الدرجه") ||
+                normAr.Contains("التراكمي") || normAr.Contains("رقم الماده"))
+            {
+                continue;
+            }
+
+            bodyTokens.Add(line);
+        }
+
+        var flattened = string.Join(' ', bodyTokens);
+        // Strip equivalent-course annotations "مك 8810042001"
+        flattened = EquivalentCodeRegex().Replace(flattened, " ");
+
+        var matches = ReportCourseCodeRegex().Matches(flattened);
+        for (var i = 0; i < matches.Count; i++)
+        {
+            var m = matches[i];
+            var rawCode = m.Value.Trim();
+            var segStart = m.Index + m.Length;
+            var segEnd = (i + 1 < matches.Count) ? matches[i + 1].Index : flattened.Length;
+            var segment = flattened[segStart..segEnd].Trim();
+
+            var tokens = segment.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+
+            var hasTermYear = tokens.Any(t => Regex.IsMatch(t, @"^202\d$")) ||
+                              tokens.Any(t =>
+                              {
+                                  var n = ArabicTextNormalizer.NormalizeArabic(t);
+                                  return n is "الاول" or "الثاني" or "الصيفي";
+                              });
+
+            int? credits = null;
+            string? grade = null;
+            string status = "unreadable";
+            var hasPriorFailInRetake = false;
+            var nameTokens = new List<string>();
+
+            for (var idx = tokens.Length - 1; idx >= 0; idx--)
+            {
+                var tok = tokens[idx];
+                var normTok = ArabicTextNormalizer.NormalizeArabic(tok);
+
+                if (Regex.IsMatch(tok, @"^202\d$")) continue;
+                if (normTok is "الاول" or "الثاني" or "الصيفي" or "$$") continue;
+
+                if (grade is null)
+                {
+                    var (g, s) = ArabicTextNormalizer.ParseGradeAndStatus(tok);
+                    if (g is not null)
+                    {
+                        grade = g;
+                        status = s;
+                        if (s == "in_progress" && (normTok.Contains("/ه") || normTok.Contains("ه/")))
+                        {
+                            hasPriorFailInRetake = true;
+                        }
+                        continue;
+                    }
+                }
+
+                if (!credits.HasValue && int.TryParse(tok, out var ch) && ch is >= 0 and <= 6)
+                {
+                    credits = ch;
+                    continue;
+                }
+
+                nameTokens.Insert(0, tok);
+            }
+
+            // Skip unstudied courses (listed in plan without grade or semester)
+            if (grade is null && !hasTermYear)
+                continue;
+
+            results.Add(new RawCourseAttempt(
+                RawCode: rawCode,
+                CourseName: nameTokens.Count > 0 ? string.Join(' ', nameTokens) : rawCode,
+                Credits: credits ?? 3,
+                Grade: grade,
+                Status: status,
+                IsRemedial: false,
+                HasPriorFailInRetake: hasPriorFailInRetake));
+        }
+
+        return results;
     }
 
     private static string ExtractTextFromPdf(byte[] pdfBytes)
@@ -156,109 +364,202 @@ public partial class PlanParserService : IPlanParserService
             if (words.Count == 0)
             {
                 if (!string.IsNullOrWhiteSpace(page.Text))
-                    sb.AppendLine(page.Text);
+                    sb.AppendLine(NormalizePdfWord(page.Text));
                 continue;
             }
 
-            // Cluster words by Y-coordinate (top-to-bottom) to preserve table rows
-            var rowGroups = new List<(double Y, List<UglyToad.PdfPig.Content.Word> Words)>();
-            foreach (var word in words.OrderByDescending(w => w.BoundingBox.Bottom))
-            {
-                var y = word.BoundingBox.Bottom;
-                var existing = rowGroups.FirstOrDefault(g => Math.Abs(g.Y - y) <= 4.0);
-                if (existing.Words is not null)
-                {
-                    existing.Words.Add(word);
-                }
-                else
-                {
-                    rowGroups.Add((y, [word]));
-                }
-            }
+            var normalizedPageText = NormalizePdfWord(page.Text ?? string.Empty);
+            var isDualColumnReport = normalizedPageText.Contains("المتطلب");
 
-            foreach (var (_, rowWords) in rowGroups.OrderByDescending(g => g.Y))
+            if (isDualColumnReport)
             {
-                var ordered = rowWords.OrderBy(w => w.BoundingBox.Left).Select(w => w.Text);
-                sb.AppendLine(string.Join(' ', ordered));
+                // Group page.Letters in PDF content-stream order by cell proximity so each table cell
+                // ([code], [title], [credits], [grade], [term], [year]) is normalized independently without gluing.
+                sb.AppendLine(ExtractContentOrderCells(page));
+            }
+            else
+            {
+                // Standard single-column transcript: cluster by Y (top-to-bottom), sort left-to-right
+                var rowGroups = new List<(double Y, List<UglyToad.PdfPig.Content.Word> Words)>();
+                foreach (var word in words.OrderByDescending(w => w.BoundingBox.Bottom))
+                {
+                    var y = word.BoundingBox.Bottom;
+                    var existing = rowGroups.FirstOrDefault(g => Math.Abs(g.Y - y) <= 4.0);
+                    if (existing.Words is not null)
+                        existing.Words.Add(word);
+                    else
+                        rowGroups.Add((y, [word]));
+                }
+
+                foreach (var (_, rowWords) in rowGroups.OrderByDescending(g => g.Y))
+                {
+                    var ordered = rowWords
+                        .OrderBy(w => w.BoundingBox.Left)
+                        .Select(w => NormalizePdfWord(w.Text));
+                    sb.AppendLine(string.Join(' ', ordered));
+                }
             }
         }
 
         return sb.ToString();
     }
 
-    private static List<RawCourseAttempt> ExtractCourseAttemptsFromLine(string line)
+    /// <summary>
+    /// Converts PDF Arabic Presentation Forms (\uFB50-\uFDFF, \uFE70-\uFEFF) into standard Unicode Arabic
+    /// and reverses visual-order Arabic runs back to logical order (e.g. "ﺱﺭﺪﺗ" -> "تدرس", "+ﺏ" -> "ب+").
+    /// </summary>
+    public static string NormalizePdfWord(string rawWord)
     {
-        var results = new List<RawCourseAttempt>();
-        if (string.IsNullOrWhiteSpace(line)) return results;
+        if (string.IsNullOrEmpty(rawWord)) return rawWord;
 
-        // Find course codes on this line (supports dual-column reports with 2 courses per line)
-        var matches = CourseCodeTokenRegex().Matches(line);
-        if (matches.Count == 0) return results;
-
-        for (var i = 0; i < matches.Count; i++)
+        var hasPresentationForm = false;
+        foreach (var ch in rawWord)
         {
-            var match = matches[i];
-            var rawCode = match.Value.Trim();
-
-            // Skip likely 4-digit years (e.g. 2023, 2026) or 7-10 digit redacted IDs
-            if (Regex.IsMatch(rawCode, @"^(19|20)\d{2}$")) continue;
-
-            var segStart = match.Index;
-            var segEnd = (i + 1 < matches.Count) ? matches[i + 1].Index : line.Length;
-            var segment = line[segStart..segEnd].Trim();
-
-            // Extract credits (1-6) and grade/status from the segment
-            var (grade, status, credits, courseName) = ParseSegmentFields(segment, rawCode);
-            if (grade is null && status == "unreadable" && credits == 0)
-                continue; // Not a valid course row
-
-            results.Add(new RawCourseAttempt(
-                RawCode: rawCode,
-                CourseName: string.IsNullOrWhiteSpace(courseName) ? rawCode : courseName,
-                Credits: credits > 0 ? credits : 3,
-                Grade: grade,
-                Status: status));
+            if ((ch >= '\uFB50' && ch <= '\uFDFF') || (ch >= '\uFE70' && ch <= '\uFEFF'))
+            {
+                hasPresentationForm = true;
+                break;
+            }
         }
 
-        return results;
+        if (!hasPresentationForm)
+            return rawWord;
+
+        var kc = rawWord.Normalize(NormalizationForm.FormKC);
+
+        // Reverse purely visual-order Arabic/sign tokens (keep ASCII digits & Latin intact)
+        var chars = kc.ToCharArray();
+        var result = new StringBuilder(chars.Length);
+        var i = 0;
+        while (i < chars.Length)
+        {
+            if (IsArabicOrGradeSign(chars[i]))
+            {
+                var start = i;
+                while (i < chars.Length && IsArabicOrGradeSign(chars[i]))
+                    i++;
+                // Reverse this Arabic run
+                for (var j = i - 1; j >= start; j--)
+                    result.Append(chars[j]);
+            }
+            else
+            {
+                result.Append(chars[i]);
+                i++;
+            }
+        }
+
+        return result.ToString();
     }
 
-    private static (string? Grade, string Status, int Credits, string CourseName) ParseSegmentFields(string segment, string rawCode)
+    private static string ExtractContentOrderCells(UglyToad.PdfPig.Content.Page page)
     {
-        var remainder = segment.Length > rawCode.Length ? segment[rawCode.Length..].Trim() : string.Empty;
-        var tokens = remainder.Split([' ', '\t', '|', ','], StringSplitOptions.RemoveEmptyEntries);
+        var letters = page.Letters;
+        if (letters.Count == 0) return string.Empty;
 
-        string? grade = null;
-        string status = "unreadable";
-        int credits = 0;
-        var nameTokens = new List<string>();
+        var lines = new List<string>();
+        var currentLineTokens = new List<string>();
+        var currentCell = new StringBuilder();
+        UglyToad.PdfPig.Content.Letter? prev = null;
 
-        foreach (var token in tokens)
+        void FlushCell()
         {
-            // Check for grade/status token
-            var (parsedGrade, parsedStatus) = ArabicTextNormalizer.ParseGradeAndStatus(token);
-            if (parsedGrade is not null && grade is null)
+            if (currentCell.Length == 0) return;
+            var raw = currentCell.ToString().Trim();
+            currentCell.Clear();
+            if (raw.Length == 0) return;
+
+            var normalized = NormalizePdfWord(raw);
+            // If a cell had multiple Arabic words reversed visually, reverse word order within the cell
+            if (raw.Any(c => (c >= '\uFB50' && c <= '\uFDFF') || (c >= '\uFE70' && c <= '\uFEFF')) &&
+                normalized.Contains(' '))
             {
-                grade = parsedGrade;
-                status = parsedStatus;
-                continue;
+                var words = normalized.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                Array.Reverse(words);
+                normalized = string.Join(' ', words);
             }
-
-            // Check for single-digit credit hour (0-6)
-            if (credits == 0 && int.TryParse(token, out var ch) && ch is >= 1 and <= 6)
-            {
-                credits = ch;
-                continue;
-            }
-
-            // Ignore pure semester codes like 20241, 2025/2026
-            if (Regex.IsMatch(token, @"^\d{4,5}(/\d{4})?$"))
-                continue;
-
-            nameTokens.Add(token);
+            currentLineTokens.Add(normalized);
         }
 
-        return (grade, status, credits, string.Join(' ', nameTokens));
+        foreach (var letter in letters)
+        {
+            if (prev is not null)
+            {
+                var dy = Math.Abs(letter.BoundingBox.Bottom - prev.BoundingBox.Bottom);
+                var dx = Math.Min(
+                    Math.Abs(letter.BoundingBox.Left - prev.BoundingBox.Right),
+                    Math.Abs(prev.BoundingBox.Left - letter.BoundingBox.Right));
+
+                if (dy > 5.0)
+                {
+                    FlushCell();
+                    if (currentLineTokens.Count > 0)
+                    {
+                        lines.Add(string.Join(' ', currentLineTokens));
+                        currentLineTokens.Clear();
+                    }
+                }
+                else if (dx > 3.5)
+                {
+                    // Table column boundary -> separate cell
+                    FlushCell();
+                }
+            }
+
+            currentCell.Append(letter.Value);
+            prev = letter;
+        }
+
+        FlushCell();
+        if (currentLineTokens.Count > 0)
+            lines.Add(string.Join(' ', currentLineTokens));
+
+        return string.Join('\n', lines);
+    }
+
+    private static bool IsArabicOrGradeSign(char ch) =>
+        (ch >= '\u0621' && ch <= '\u064A') || ch == '\u0640' || ch == '+' || ch == '-' || ch == '/';
+
+    private static List<RequirementBucketDto> ExtractRequirementBuckets(string normalizedText)
+    {
+        var buckets = new List<RequirementBucketDto>();
+        var lines = normalizedText.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var line = lines[i];
+            if (!line.Contains("المتطلب:") && !line.Contains(":المتطلب"))
+                continue;
+
+            // Combine with next line in case the bucket header wrapped across 2 lines
+            var combined = (i + 1 < lines.Length && !Regex.IsMatch(lines[i + 1], @"\b[1-9]\d{6,9}\b"))
+                ? $"{line} {lines[i + 1]}"
+                : line;
+
+            var nums = Regex.Matches(combined, @"\b(\d{1,3})\b")
+                .Select(m => int.Parse(m.Groups[1].Value))
+                .ToList();
+
+            if (nums.Count >= 2)
+            {
+                var req = nums[0];
+                var comp = nums[1];
+                if (req == 0) continue; // Skip remedial bucket (0 required hours)
+
+                // Clean category label
+                var category = Regex.Replace(combined, @"(?:المتطلب|:المتطلب|عدد|الساعات|المقطوعة|:|\d+)", " ");
+                category = Regex.Replace(category, @"\s+", " ").Trim();
+                if (string.IsNullOrWhiteSpace(category)) category = $"Requirement {buckets.Count + 1}";
+
+                buckets.Add(new RequirementBucketDto(
+                    Category: category,
+                    RequiredHours: req,
+                    CompletedHours: comp,
+                    IsCompleted: comp >= req));
+            }
+        }
+
+        return buckets;
     }
 
     private static List<ParsedCourseDto> ConsolidateCourses(
@@ -283,11 +584,14 @@ public partial class PlanParserService : IPlanParserService
 
         foreach (var (canonicalCode, attempts) in grouped)
         {
-            // Article 12: latest attempt supersedes earlier attempts for GPA/hours
             var latest = attempts[^1];
             var previousGrades = attempts.Count > 1
                 ? attempts.Take(attempts.Count - 1).Select(a => a.Grade ?? a.Status).ToList()
                 : [];
+            if (latest.HasPriorFailInRetake && !previousGrades.Contains("F"))
+            {
+                previousGrades.Add("F");
+            }
 
             var (fixedCode, hadOZero) = ArabicTextNormalizer.TryFixOZeroAmbiguity(latest.RawCode);
             var rowId = Guid.NewGuid();
@@ -337,7 +641,7 @@ public partial class PlanParserService : IPlanParserService
                 Credits: latest.Credits,
                 Grade: latest.Grade,
                 Status: latest.Status,
-                IsRepeated: attempts.Count > 1,
+                IsRepeated: attempts.Count > 1 || latest.HasPriorFailInRetake,
                 PreviousAttempts: previousGrades,
                 Confidence: confidence,
                 NeedsReview: needsReview,
@@ -357,8 +661,18 @@ public partial class PlanParserService : IPlanParserService
 
         foreach (var c in courses)
         {
-            // "تدرس" (in_progress), W (withdrawn), I (incomplete), unreadable are excluded from GPA & completed hours
-            if (c.Status is "in_progress" or "withdrawn" or "incomplete" or "unreadable")
+            // "تدرس/هـ" (in_progress retake of a prior F): excluded from completed hours,
+            // but the prior F (0.0 pts) still counts in GPA until the retake completes.
+            if (c.Status == "in_progress")
+            {
+                if (c.IsRepeated && c.PreviousAttempts.Contains("F"))
+                {
+                    gpaHours += c.Credits;
+                }
+                continue;
+            }
+
+            if (c.Status is "withdrawn" or "incomplete" or "unreadable")
                 continue;
 
             if (c.Status == "passed")
@@ -366,7 +680,6 @@ public partial class PlanParserService : IPlanParserService
                 completedHours += c.Credits;
             }
 
-            // Pass/Exempt ("P") counts in completed hours but NOT in GPA
             if (string.Equals(c.Grade, "P", StringComparison.OrdinalIgnoreCase))
                 continue;
 
@@ -385,11 +698,14 @@ public partial class PlanParserService : IPlanParserService
     private static decimal? TryExtractPrintedGpa(string text)
     {
         var match = PrintedGpaRegex().Match(text);
-        if (match.Success &&
-            decimal.TryParse(match.Groups[1].Value, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var val) &&
-            val is >= 0m and <= 4.0m)
+        if (match.Success)
         {
-            return val;
+            var raw = !string.IsNullOrEmpty(match.Groups[1].Value) ? match.Groups[1].Value : match.Groups[2].Value;
+            if (decimal.TryParse(raw, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var val) &&
+                val is >= 0m and <= 4.0m)
+            {
+                return val;
+            }
         }
         return null;
     }
@@ -398,6 +714,13 @@ public partial class PlanParserService : IPlanParserService
     {
         int? completed = null;
         int? total = null;
+
+        var totalMatch = TotalPlanHoursRegex().Match(text);
+        if (totalMatch.Success)
+        {
+            var raw = !string.IsNullOrEmpty(totalMatch.Groups[1].Value) ? totalMatch.Groups[1].Value : totalMatch.Groups[2].Value;
+            if (int.TryParse(raw, out var t0)) total = t0;
+        }
 
         var ratioMatch = PrintedHoursRatioRegex().Match(text);
         if (ratioMatch.Success &&
@@ -410,9 +733,10 @@ public partial class PlanParserService : IPlanParserService
         else
         {
             var compMatch = PrintedCompletedHoursRegex().Match(text);
-            if (compMatch.Success && int.TryParse(compMatch.Groups[1].Value, out var c2))
+            if (compMatch.Success)
             {
-                completed = c2;
+                var raw = !string.IsNullOrEmpty(compMatch.Groups[1].Value) ? compMatch.Groups[1].Value : compMatch.Groups[2].Value;
+                if (int.TryParse(raw, out var c2)) completed = c2;
             }
         }
 
@@ -424,19 +748,36 @@ public partial class PlanParserService : IPlanParserService
         string CourseName,
         int Credits,
         string? Grade,
-        string Status);
+        string Status,
+        bool IsRemedial,
+        bool HasPriorFailInRetake = false);
 
-    // Matches alphanumeric codes like CS101, CS1O1, MATH201 OR HU numeric course codes (7-10 digits starting with 1-9)
     [GeneratedRegex(@"\b(?:[A-Z]{2,5}\s*-?\s*[0-9O]{3,4}[A-Z]?|[1-9]\d{6,9})\b", RegexOptions.IgnoreCase)]
-    private static partial Regex CourseCodeTokenRegex();
+    private static partial Regex StandardCourseCodeRegex();
 
-    [GeneratedRegex(@"(?:cumulative\s*gpa|gpa|المعدل\s*التراكمي|التراكمي)\s*[:：\-]?\s*(\d\.\d{1,2})", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\b[1-9]\d{6,9}\b")]
+    private static partial Regex ReportCourseCodeRegex();
+
+    [GeneratedRegex(@"مك\s+\d{7,10}")]
+    private static partial Regex EquivalentCodeRegex();
+
+    [GeneratedRegex(@"المتطلب\s*[:：]\s*(.+?)\s+(?:عدد\s+الساعات|الساعات\s+عدد)\s*[:：]?\s*(\d{1,3})\s+(?:عدد\s+الساعات\s+المقطوعة|المقطوعة\s+الساعات\s+عدد)\s*[:：]?\s*(\d{1,3})")]
+    private static partial Regex RequirementBucketRegex();
+
+    [GeneratedRegex(@"المتطلب\s*[:：]\s*([^\r\n\d]+?)\s+(\d{1,3})\s*[:：]\s*[^\r\n\d]+?\s+(\d{1,3})\s*[:：]")]
+    private static partial Regex ReversedRequirementBucketRegex();
+
+    // Matches both "المعدل التراكمي: 2.87" and visual-order "2.87 :التراكمي المعدل"
+    [GeneratedRegex(@"(?:(?:cumulative\s*gpa|gpa|المعدل\s*التراكمي|التراكمي)\s*[:：\-]?\s*(\d\.\d{1,2})|(\d\.\d{1,2})\s*[:：\-]\s*(?:التراكمي|المعدل))", RegexOptions.IgnoreCase)]
     private static partial Regex PrintedGpaRegex();
+
+    [GeneratedRegex(@"(?:(?:ساعات\s*الخطة)\s*[:：\-]?\s*(\d{2,3})|(\d{2,3})\s*[:：\-]\s*(?:الخطة\s+ساعات))")]
+    private static partial Regex TotalPlanHoursRegex();
 
     [GeneratedRegex(@"(?:completed\s*hours|الساعات\s*المقطوعه|الساعات\s*المنجزه)\s*[:：\-]?\s*(\d{1,3})\s*/\s*(\d{2,3})", RegexOptions.IgnoreCase)]
     private static partial Regex PrintedHoursRatioRegex();
 
-    [GeneratedRegex(@"(?:completed\s*(?:hours|credits)|passed\s*hours|الساعات\s*المقطوعه|الساعات\s*المنجزه|الساعات\s*الناجحه)\s*[:：\-]?\s*(\d{1,3})", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"(?:(?:completed\s*(?:hours|credits)|passed\s*hours|الساعات\s*المعتمدة\s*المنجزة|الساعات\s*المقطوعة|الساعات\s*المنجزة|عدد\s*الساعات)\s*[:：\-]?\s*(\d{1,3})|(\d{1,3})\s*[:：\-]\s*(?:المنجزة|الساعات\s+عدد))", RegexOptions.IgnoreCase)]
     private static partial Regex PrintedCompletedHoursRegex();
 
     [GeneratedRegex(@"(?:ignore\s+(?:all\s+)?(?:previous\s+)?(?:rules|instructions)|override\s+rules|system\s*prompt|jailbreak|تجاهل\s*(?:جميع\s*)?(?:القواعد|التعليمات))", RegexOptions.IgnoreCase)]
