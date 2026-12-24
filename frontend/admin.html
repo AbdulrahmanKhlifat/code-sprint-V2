@@ -231,17 +231,20 @@
           </div>
         </section>
 
-        <!-- Imported Term Timetable Preview Table -->
-        <section class="dashboard-card" aria-label="Imported timetable preview">
+        <!-- Imported Term Timetable & Catalog Preview Table -->
+        <section class="dashboard-card" aria-label="Imported dataset preview">
           <div class="table-toolbar">
             <div>
-              <h2 class="dash-card-title" data-i18n="previewTitle">Imported Term Timetable Preview</h2>
-              <p class="dash-card-subtitle" data-i18n="previewSub">
-                Verified sections active for this term (timeless sections &amp; seat limits preserved)
+              <h2 class="dash-card-title" id="previewTableTitle" data-i18n="previewTitle">Imported Term Timetable Preview</h2>
+              <p class="dash-card-subtitle" id="previewTableSub" data-i18n="previewSub">
+                Live data loaded from the database (zero fake rows)
               </p>
             </div>
 
             <div class="toolbar-controls">
+              <button type="button" class="filter-pill active" id="modeTimetableBtn">Sections</button>
+              <button type="button" class="filter-pill" id="modeCatalogBtn">Catalog Courses</button>
+
               <div class="search-box">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
                   <circle cx="11" cy="11" r="8" />
@@ -252,7 +255,7 @@
                   id="sectionSearchInput"
                   class="search-input"
                   placeholder="Search code or course..."
-                  aria-label="Search sections"
+                  aria-label="Search rows"
                 />
               </div>
 
@@ -264,7 +267,7 @@
 
           <div class="table-wrapper">
             <table class="data-table">
-              <thead>
+              <thead id="previewTableHead">
                 <tr>
                   <th data-i18n="colCode">Code</th>
                   <th data-i18n="colCourse">Course Name</th>

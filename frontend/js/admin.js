@@ -121,21 +121,10 @@ const I18N = {
   },
 };
 
-// Realistic demo-ready seed data (replaced live when admin uploads CSV)
-let sectionRows = [
-  { code: '1910011250', name: 'Data Structures', sec: '1', daysTime: 'Sun / Tue · 10:00–11:30', room: 'IT-204', seats: '14 / 35', status: 'open', statusLabel: 'Open' },
-  { code: '1910011351', name: 'Algorithms Analysis', sec: '2', daysTime: 'Mon / Wed · 11:30–13:00', room: 'IT-108', seats: '0 / 30', status: 'full', statusLabel: 'Full (R5)' },
-  { code: '1910011460', name: 'Artificial Intelligence', sec: '1', daysTime: 'Sun / Tue · 13:00–14:30', room: 'IT-301', seats: 'Unknown', status: 'unknown', statusLabel: 'Seat Unknown' },
-  { code: '7704041122', name: 'Field Training (Project)', sec: '1', daysTime: 'No fixed time (No clash)', room: 'Dept / Lab', seats: 'Open', status: 'timeless', statusLabel: 'Timeless' },
-  { code: 'CS305N → CS305', name: 'Operating Systems (Alias)', sec: '3', daysTime: 'Mon / Wed · 09:00–10:30', room: 'IT-210', seats: '9 / 40', status: 'alias', statusLabel: 'Alias Mapped' },
-];
-
-const FALLBACK_AUDIT_ENTRIES = [
-  { timestamp: new Date().toISOString(), operation: 'PLAN_PARSE', piiTokensStripped: 3, sanitizedPayloadPreview: 'Transcript header: [STUDENT_NAME_REDACTED] [STUDENT_ID_REDACTED] · Courses: 1910011100 (B), 1910011101 (A-)...' },
-  { timestamp: new Date().toISOString(), operation: 'IMAGE_OCR', piiTokensStripped: 1, sanitizedPayloadPreview: '[IMAGE_HEADER_PII_CROPPED_TOP_16_PERCENT] Sending cropped course table only to Vision OCR.' },
-  { timestamp: new Date().toISOString(), operation: 'NLU_PARSE', piiTokensStripped: 2, sanitizedPayloadPreview: 'Request: 15 credit hours, no 8:00 AM lectures, Thursday free if possible [STUDENT_ID_REDACTED]' },
-  { timestamp: new Date().toISOString(), operation: 'GUIDE_ASK', piiTokensStripped: 0, sanitizedPayloadPreview: 'Question: When can I repeat a course I already passed? -> Verified Article 12 verbatim citation.' },
-];
+// Live rows loaded exclusively from the backend database (zero hardcoded fake rows)
+let sectionRows = [];
+let catalogRows = [];
+let previewMode = 'timetable'; // 'timetable' | 'catalog'
 
 let currentLang = localStorage.getItem('lang') === 'ar' ? 'ar' : 'en';
 let currentFilter = 'all';
@@ -219,16 +208,24 @@ function badgeClassForStatus(status) {
   return 'badge-neutral';
 }
 
+const modeTimetableBtn = document.getElementById('modeTimetableBtn');
+const modeCatalogBtn = document.getElementById('modeCatalogBtn');
+const previewTableHead = document.getElementById('previewTableHead');
+const previewTableTitle = document.getElementById('previewTableTitle');
+
 function getFilteredRows() {
-  return sectionRows.filter((row) => {
-    if (currentFilter === 'timeless' && row.status !== 'timeless') return false;
-    if (currentFilter === 'full' && row.status !== 'full') return false;
+  const source = previewMode === 'catalog' ? catalogRows : sectionRows;
+  return source.filter((row) => {
+    if (previewMode === 'timetable') {
+      if (currentFilter === 'timeless' && row.status !== 'timeless') return false;
+      if (currentFilter === 'full' && row.status !== 'full') return false;
+    }
     if (searchQuery) {
       const q = searchQuery.toLowerCase();
       return (
-        row.code.toLowerCase().includes(q) ||
-        row.name.toLowerCase().includes(q) ||
-        row.room.toLowerCase().includes(q)
+        String(row.code || '').toLowerCase().includes(q) ||
+        String(row.name || '').toLowerCase().includes(q) ||
+        String(row.room || row.category || '').toLowerCase().includes(q)
       );
     }
     return true;
@@ -236,6 +233,25 @@ function getFilteredRows() {
 }
 
 function renderTable() {
+  const isCatalog = previewMode === 'catalog';
+  filterButtons.forEach((b) => {
+    if (b.hasAttribute('data-filter')) {
+      b.classList.toggle('hidden', isCatalog);
+    }
+  });
+
+  if (previewTableHead) {
+    previewTableHead.innerHTML = isCatalog
+      ? `<tr><th>Code</th><th>Course Name</th><th>Credits</th><th>Prerequisites</th><th>Difficulty</th><th>Category</th></tr>`
+      : `<tr><th>Code</th><th>Course Name</th><th>Sec</th><th>Days &amp; Time</th><th>Room</th><th>Seats</th><th>Status</th></tr>`;
+  }
+
+  if (previewTableTitle) {
+    previewTableTitle.textContent = isCatalog
+      ? (currentLang === 'ar' ? `مواد الكتالوج المحمّلة (${catalogRows.length})` : `Active Catalog Courses (${catalogRows.length})`)
+      : (currentLang === 'ar' ? `الشعب الدراسية المحمّلة (${sectionRows.length})` : `Active Term Timetable Sections (${sectionRows.length})`);
+  }
+
   const filtered = getFilteredRows();
   const total = filtered.length;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -248,32 +264,64 @@ function renderTable() {
   if (pageItems.length === 0) {
     scheduleTableBody.innerHTML = `
       <tr>
-        <td colspan="7" style="text-align:center; padding:28px; color:var(--text-muted);">
-          No matching sections found. Try clearing your filter or uploading a timetable CSV.
+        <td colspan="${isCatalog ? 6 : 7}" style="text-align:center; padding:28px; color:var(--text-muted);">
+          ${isCatalog ? 'No catalog courses loaded yet. Upload catalog.csv as Admin.' : 'No timetable sections loaded yet. Upload timetable.csv as Admin.'}
         </td>
       </tr>`;
-    entriesSummary.textContent = 'Showing 0 of 0 sections';
+    entriesSummary.textContent = `Showing 0 of 0 ${isCatalog ? 'courses' : 'sections'}`;
+  } else if (isCatalog) {
+    scheduleTableBody.innerHTML = pageItems
+      .map(
+        (r) => `
+        <tr>
+          <td class="cell-code" dir="ltr">${escapeHtml(r.code)}</td>
+          <td class="cell-course">${escapeHtml(r.name)}</td>
+          <td>${escapeHtml(String(r.credits))}</td>
+          <td dir="ltr">${escapeHtml(r.prerequisites || '—')}</td>
+          <td><span class="badge ${r.difficulty >= 4 ? 'badge-error' : 'badge-info'}">${escapeHtml(String(r.difficulty))} / 5</span></td>
+          <td><span class="badge badge-neutral">${escapeHtml(r.category || 'general')}</span></td>
+        </tr>`
+      )
+      .join('');
+    entriesSummary.textContent = `Showing ${start + 1}–${end} of ${total} catalog courses (live from DB)`;
   } else {
     scheduleTableBody.innerHTML = pageItems
       .map(
         (r) => `
         <tr>
-          <td class="cell-code">${escapeHtml(r.code)}</td>
+          <td class="cell-code" dir="ltr">${escapeHtml(r.code)}</td>
           <td class="cell-course">${escapeHtml(r.name)}</td>
           <td>${escapeHtml(r.sec)}</td>
-          <td>${escapeHtml(r.daysTime)}</td>
+          <td dir="ltr">${escapeHtml(r.daysTime)}</td>
           <td>${escapeHtml(r.room)}</td>
           <td>${escapeHtml(r.seats)}</td>
           <td><span class="badge ${badgeClassForStatus(r.status)}">${escapeHtml(r.statusLabel)}</span></td>
         </tr>`
       )
       .join('');
-    entriesSummary.textContent = `Showing ${start + 1}–${end} of ${total} sections · Zero student PII stored in admin datasets`;
+    entriesSummary.textContent = `Showing ${start + 1}–${end} of ${total} sections (live from DB) · Zero student PII stored`;
   }
 
   pageIndicator.textContent = `Page ${currentPage} / ${totalPages}`;
   prevPageBtn.disabled = currentPage <= 1;
   nextPageBtn.disabled = currentPage >= totalPages;
+}
+
+if (modeTimetableBtn && modeCatalogBtn) {
+  modeTimetableBtn.addEventListener('click', () => {
+    previewMode = 'timetable';
+    modeTimetableBtn.classList.add('active');
+    modeCatalogBtn.classList.remove('active');
+    currentPage = 1;
+    renderTable();
+  });
+  modeCatalogBtn.addEventListener('click', () => {
+    previewMode = 'catalog';
+    modeCatalogBtn.classList.add('active');
+    modeTimetableBtn.classList.remove('active');
+    currentPage = 1;
+    renderTable();
+  });
 }
 
 sectionSearchInput.addEventListener('input', (e) => {
@@ -411,6 +459,14 @@ async function uploadDataset(kind, file) {
       metaEl.textContent = `${count} courses · Schema verified`;
       kpiCatalogCount.textContent = `${count} Courses`;
       kpiCatalogSub.textContent = `${file.name} · Just uploaded`;
+      await loadLiveTables();
+      previewMode = 'catalog';
+      if (modeCatalogBtn && modeTimetableBtn) {
+        modeCatalogBtn.classList.add('active');
+        modeTimetableBtn.classList.remove('active');
+      }
+      currentPage = 1;
+      renderTable();
       showToast(`Catalog uploaded: ${count} courses loaded.`);
     } else {
       const count = res.sectionsLoaded ?? 0;
@@ -419,14 +475,14 @@ async function uploadDataset(kind, file) {
       metaEl.textContent = `${count} sections · ${timeless} timeless · ${aliases} aliases`;
       kpiTimetableCount.textContent = `${count} Sections`;
       kpiTimetableSub.textContent = `${file.name} · ${timeless} timeless`;
-
-      const text = await file.text();
-      const parsed = parseTimetablePreview(text);
-      if (parsed.length > 0) {
-        sectionRows = parsed;
-        currentPage = 1;
-        renderTable();
+      await loadLiveTables();
+      previewMode = 'timetable';
+      if (modeTimetableBtn && modeCatalogBtn) {
+        modeTimetableBtn.classList.add('active');
+        modeCatalogBtn.classList.remove('active');
       }
+      currentPage = 1;
+      renderTable();
       showToast(`Timetable uploaded: ${count} sections loaded (${timeless} timeless preserved).`);
     }
 
@@ -521,13 +577,72 @@ function renderAuditRows(entries) {
     .join('');
 }
 
+async function loadLiveTables() {
+  const user = ApiClient.getCurrentUser();
+  if (!ApiClient.getToken() || (user?.role || '').toLowerCase() !== 'admin') return;
+
+  try {
+    const [courses, sections] = await Promise.all([
+      ApiClient.request('/admin/courses', { method: 'GET' }),
+      ApiClient.request('/admin/sections', { method: 'GET' }),
+    ]);
+
+    catalogRows = Array.isArray(courses) ? courses : [];
+    sectionRows = (Array.isArray(sections) ? sections : []).map((s) => {
+      const isAlias = s.matchedCatalogCode && s.matchedCatalogCode !== s.courseCode;
+      const code = isAlias ? `${s.courseCode} → ${s.matchedCatalogCode}` : s.courseCode;
+      const daysTime = s.isTimeless
+        ? 'No fixed time (No clash)'
+        : `${(s.days || '').replace(/\|/g, ' / ')} · ${s.startTime || ''}–${s.endTime || ''}`;
+
+      let status = 'open';
+      let statusLabel = 'Open';
+      let seats = s.seats != null ? String(s.seats) : 'Unknown';
+
+      if (s.isTimeless) {
+        status = isAlias ? 'alias' : 'timeless';
+        statusLabel = isAlias ? 'Timeless (Alias)' : 'Timeless';
+        seats = s.seats != null ? String(s.seats) : 'Open';
+      } else if (s.seats === 0) {
+        status = 'full';
+        statusLabel = 'Full (R5)';
+        seats = '0';
+      } else if (s.seats == null) {
+        status = 'unknown';
+        statusLabel = 'Seat Unknown';
+      }
+
+      return {
+        code,
+        name: s.courseName || s.courseCode,
+        sec: s.sectionNumber || '1',
+        daysTime,
+        room: s.room || (s.isTimeless ? '—' : 'TBA'),
+        seats,
+        status,
+        statusLabel,
+      };
+    });
+
+    if (modeTimetableBtn) modeTimetableBtn.textContent = `Sections (${sectionRows.length})`;
+    if (modeCatalogBtn) modeCatalogBtn.textContent = `Catalog Courses (${catalogRows.length})`;
+    renderTable();
+  } catch {
+    renderTable();
+  }
+}
+
 async function loadAuditLog() {
   try {
     const res = await ApiClient.request('/audit/ai-outbound', { method: 'GET' });
-    const entries = res?.entries?.length ? res.entries : FALLBACK_AUDIT_ENTRIES;
+    const entries = res?.entries || [];
+    if (entries.length === 0) {
+      auditTableBody.innerHTML = `<tr><td colspan="4" style="text-align:center; padding:24px; color:var(--text-muted);">No outbound AI payloads recorded yet.</td></tr>`;
+      return;
+    }
     renderAuditRows(entries);
   } catch {
-    renderAuditRows(FALLBACK_AUDIT_ENTRIES);
+    auditTableBody.innerHTML = `<tr><td colspan="4" style="text-align:center; padding:24px; color:var(--text-muted);">Unable to load audit log.</td></tr>`;
   }
 }
 
@@ -570,8 +685,9 @@ function checkAdminSession() {
   return false;
 }
 
-// Initial render
+// Initial render (100% live from backend DB)
 checkAdminSession();
 renderTable();
-renderAuditRows(FALLBACK_AUDIT_ENTRIES);
 loadActiveDatasets();
+loadLiveTables();
+loadAuditLog();

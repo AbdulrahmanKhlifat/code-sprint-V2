@@ -542,6 +542,29 @@ public class CsvLoaderService
             guideInfo);
     }
 
+    public async Task<IReadOnlyList<Course>> GetActiveCoursesAsync()
+    {
+        var activeTerm = await ResolveDefaultTermCodeAsync();
+        return await _db.Courses
+            .AsNoTracking()
+            .Where(c => c.TermCode == activeTerm)
+            .OrderBy(c => c.Code)
+            .Take(500)
+            .ToListAsync();
+    }
+
+    public async Task<IReadOnlyList<Section>> GetActiveSectionsAsync()
+    {
+        var activeTerm = await ResolveDefaultTermCodeAsync();
+        return await _db.Sections
+            .AsNoTracking()
+            .Where(s => s.TermCode == activeTerm)
+            .OrderBy(s => s.CourseCode)
+            .ThenBy(s => s.SectionNumber)
+            .Take(500)
+            .ToListAsync();
+    }
+
     /// <summary>
     /// Links timetable sections to catalog courses by exact code OR normalized same-name alias (e.g., 7708880499 -> 7704041121).
     /// </summary>

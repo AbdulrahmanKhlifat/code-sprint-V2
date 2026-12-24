@@ -82,4 +82,20 @@ public class AdminDataController : ControllerBase
         var active = await _csvLoader.GetActiveDatasetsAsync(_env.ContentRootPath);
         return Ok(active);
     }
+
+    [HttpGet("courses")]
+    [Authorize(Roles = "admin")]
+    public async Task<IActionResult> GetActiveCourses()
+    {
+        var courses = await _csvLoader.GetActiveCoursesAsync();
+        return Ok(courses);
+    }
+
+    [HttpGet("sections")]
+    [Authorize(Roles = "admin")]
+    public async Task<IActionResult> GetActiveSections()
+    {
+        var sections = await _csvLoader.GetActiveSectionsAsync();
+        return Ok(sections);
+    }
 }
